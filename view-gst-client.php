@@ -123,6 +123,44 @@ width:150px;
 
             }
 
+            // ================= SOLAR FILTER =================
+
+$solarWhere = "
+    WHERE IFNULL(sc.apply_gst, 0) = 1
+    AND IFNULL(sc.gst_amount, 0) > 0
+";
+
+// Solar date filter
+if (
+    isset($_POST['but_search']) &&
+    !empty($_POST['fromDate']) &&
+    !empty($_POST['endDate'])
+) {
+    $solarFromDate = mysqli_real_escape_string(
+        $conn,
+        $_POST['fromDate']
+    );
+
+    $solarEndDate = mysqli_real_escape_string(
+        $conn,
+        $_POST['endDate']
+    );
+
+    $solarWhere .= "
+        AND sc.service_date BETWEEN
+        '$solarFromDate' AND '$solarEndDate'
+    ";
+}
+
+// Branch restriction: Solar records are currently mapped to Nagpur
+if (
+    $_SESSION['role'] !== 'super_admin' &&
+    !empty($_SESSION['branch']) &&
+    strtolower(trim($_SESSION['branch'])) !== 'nagpur'
+) {
+    $solarWhere .= " AND 1 = 0 ";
+}
+
 
             $sql = "
 
@@ -149,6 +187,7 @@ width:150px;
                         c.due_date AS date,
 
                         c.final_amount AS amount,
+                        NULL AS created_at,
 
                         IFNULL(
                             SUM(
@@ -201,6 +240,7 @@ width:150px;
                         'Nagpur' AS branch,
 
                         'Consultancy' AS services,
+                        NULL AS created_at,
 
                         a.name,
 
@@ -337,6 +377,7 @@ width:150px;
                         'Nagpur' AS branch,
 
                         'Consultancy' AS services,
+                        NULL AS created_at,
 
                         CONCAT(
                             asoc.company_name,
@@ -425,6 +466,60 @@ width:150px;
                                 0
                             )
                         )
+
+                        UNION ALL
+
+/* ================= SOLAR ================= */
+
+SELECT
+
+    'Solar' AS source,
+
+    sc.id AS Id,
+
+    'Nagpur' AS branch,
+
+    sc.service AS services,
+
+    sc.cust_name AS name,
+
+    sc.cust_phone AS phone,
+
+    COALESCE(
+        NULLIF(sc.billing_address, ''),
+        NULLIF(sc.shipping_address, ''),
+        sc.cust_address
+    ) AS address,
+
+    sc.service_date AS date,
+
+    (
+        IFNULL(sc.total_amount, 0) +
+        IFNULL(sc.gst_amount, 0)
+    ) AS amount,
+
+    IFNULL(pay.paid_amount, 0) AS paid_amount,
+
+    0 AS tds_amount,
+
+si.created_at AS created_at
+FROM tbl_solar_client sc
+JOIN tbl_solar_invoice si ON si.client_id = sc.id
+LEFT JOIN (
+
+    SELECT
+        client_id,
+        SUM(IFNULL(paid_amount, 0)) AS paid_amount
+
+    FROM tbl_solar_payment
+
+    GROUP BY client_id
+
+) pay ON pay.client_id = sc.id
+
+$solarWhere
+
+HAVING amount > paid_amount
 
                 ) AS final_data
 
@@ -870,14 +965,26 @@ width:150px;
                                 <td class="view-client-action">
 
 
-                                    <a
-                                        href="generate_invoice.php?client_id=<?= intval($row['Id']); ?>&source_type=<?= urlencode($row['source']); ?>&amount=<?= urlencode($row['amount']); ?>"
-                                        class="view-client-view-btn"
-                                    >
+                                    <?php if ($row['source'] === 'Solar'): ?>
 
-                                        🧾 Generate Invoice
+    <a
+        href="solar-add-invoice.php?client_id=<?= (int)$row['Id']; ?>&created_at=<?= urlencode($row['created_at']); ?>"
+        class="view-client-view-btn"
+        target="_blank"
+    >
+        🧾 Generate Solar Invoice
+    </a>
 
-                                    </a>
+<?php else: ?>
+
+    <a
+        href="generate_invoice.php?client_id=<?= (int)$row['Id']; ?>&source_type=<?= urlencode($row['source']); ?>&amount=<?= urlencode($row['amount']); ?>"
+        class="view-client-view-btn"
+    >
+        🧾 Generate Invoice
+    </a>
+
+<?php endif; ?>
 
 
                                 </td>

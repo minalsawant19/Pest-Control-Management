@@ -758,281 +758,280 @@ include('header.php');
     <section class="outer-wrapper">
         <div class="stx-page">
             
-            <div class="stx-card">
 
-                <!-- HEADER -->
-                <div class="stx-header">
+           
+<div class="stx-card">
 
-                    <!-- <span class="stx-header-icon"><i class="bi bi-sun-fill"></i></span> -->
-                    <div class="stx-header-copy">
-                        <h2 class="stx-title">
-                            <?= $is_edit ? 'Edit Complete Trading Group' : 'Add Trading Details'; ?>
-                        </h2>
-                        <p class="stx-subtitle">Record each trading item and review the amount summary.</p>
-                    </div>
+    <!-- HEADER -->
+    <div class="stx-header">
+        <div class="stx-header-copy">
+            <h2 class="stx-title">
+                <?= $is_edit ? 'Edit Complete Trading Group' : 'Add Trading Details'; ?>
+            </h2>
+            <p class="stx-subtitle">
+                Record each trading item and review the amount summary.
+            </p>
+        </div>
+    </div>
+
+    <div class="stx-content">
+
+        <!-- FORM START -->
+        <form action="solar-add-trading-code.php"
+              method="POST"
+              class="stx-editor-form">
+
+            <!-- HIDDEN FIELDS -->
+            <input type="hidden" name="client_id" value="<?= (int)$client_id; ?>">
+
+            <?php if ($is_edit): ?>
+                <input type="hidden" name="group_id" value="<?= (int)$group_id; ?>">
+                <input type="hidden" name="update_trading_group" value="1">
+            <?php else: ?>
+                <input type="hidden" name="add_trading" value="1">
+            <?php endif; ?>
+
+            <!-- TRADING INFORMATION -->
+            <div class="stx-section-heading stx-info-heading">
+                <h3>Trading Information</h3>
+                <p>Client and transaction details</p>
+            </div>
+
+            <div class="stx-meta-grid">
+
+                <div class="stx-field">
+                    <label>Client Name</label>
+                    <input type="text"
+                           class="stx-control"
+                           value="<?= e($client['cust_name'] ?? ''); ?>"
+                           readonly>
                 </div>
 
-                <div class="stx-content">
+                <div class="stx-field">
+                    <label>
+                        Trading Date <span class="text-danger">*</span>
+                    </label>
+                    <input type="date"
+                           name="trading_date"
+                           class="stx-control"
+                           value="<?= e($trading_date ?? date('Y-m-d')); ?>"
+                           required>
+                </div>
 
-                    <!-- CLIENT DETAILS -->
-                    <div class="stx-section-heading stx-info-heading">
-                        <h3>Trading Information</h3>
-                        <p>Client and transaction details</p>
+            </div>
+
+            <?php if ($is_edit): ?>
+                <div class="stx-group-row">
+                    <div class="stx-field">
+                        <label>Trading Group ID</label>
+                        <input type="text"
+                               class="stx-control"
+                               value="<?= (int)$group_id; ?>"
+                               readonly>
                     </div>
+                </div>
+            <?php endif; ?>
 
-                    <div class="stx-meta-grid">
+            <!-- TRADING ITEMS -->
+            <div class="stx-section-heading">
+                <h3>Trading Items</h3>
+                <p>Add each product or service as a separate line item.</p>
+            </div>
 
-                        <div class="stx-field">
-                            <label>Client Name</label>
-                            <input type="text"
-                                class="stx-control"
-                                value="<?= e($client['cust_name']); ?>"
-                                readonly>
-                        </div>
+            <div id="items-container">
 
-                        <div class="stx-field">
-                            <label>Trading Date <span class="text-danger">*</span></label>
+                <?php foreach ($items as $item): ?>
 
-                            <input type="date"
-                                name="trading_date"
-                                class="stx-control"
-                                value="<?= e($trading_date); ?>"
-                                required>
-                        </div>
-                    </div>
+                    <div class="item-row stx-item-card">
 
-                    <!-- TRADING DATE -->
-                    <div class="stx-group-row">
-
-                        <?php if ($is_edit): ?>
+                        <div class="stx-item-grid">
 
                             <div class="stx-field">
-
-                                <label>Trading Group ID</label>
-
+                                <label>
+                                    Item Name <span class="text-danger">*</span>
+                                </label>
                                 <input type="text"
-                                    class="stx-control"
-                                    value="<?= $group_id; ?>"
-                                    readonly>
+                                       name="item_name[]"
+                                       class="stx-control"
+                                       value="<?= e($item['item_name'] ?? ''); ?>"
+                                       required>
                             </div>
-                        <?php endif; ?>
+
+                            <div class="stx-field">
+                                <label>
+                                    Quantity <span class="text-danger">*</span>
+                                </label>
+                                <input type="number"
+                                       name="qty[]"
+                                       class="stx-control qty"
+                                       step="0.01"
+                                       min="0.01"
+                                       value="<?= e($item['qty'] ?? '1'); ?>"
+                                       required>
+                            </div>
+
+                            <div class="stx-field">
+                                <label>HSN Code</label>
+                                <input type="text"
+                                       name="hsn_code[]"
+                                       class="stx-control"
+                                       value="<?= e($item['hsn_code'] ?? ''); ?>">
+                            </div>
+
+                            <div class="stx-field">
+                                <label>
+                                    Amount Per Item <span class="text-danger">*</span>
+                                </label>
+                                <input type="number"
+                                       name="amount[]"
+                                       class="stx-control amount"
+                                       step="0.01"
+                                       min="0"
+                                       value="<?= e($item['amount'] ?? ''); ?>"
+                                       required>
+                            </div>
+
+                            <div class="stx-field">
+                                <label>GST</label>
+                                <select name="gst_rate[]"
+                                        class="stx-control gst-rate">
+
+                                    <option value="5"
+                                        <?= (float)($item['gst_rate'] ?? 18) == 5 ? 'selected' : ''; ?>>
+                                        5%
+                                    </option>
+
+                                    <option value="18"
+                                        <?= (float)($item['gst_rate'] ?? 18) == 18 ? 'selected' : ''; ?>>
+                                        18%
+                                    </option>
+
+                                </select>
+                            </div>
+
+                            <div class="stx-field">
+                                <label>GST Type</label>
+                                <select name="gst_type[]"
+                                        class="stx-control gst-type">
+
+                                    <option value="exclusive"
+                                        <?= ($item['gst_type'] ?? 'exclusive') == 'exclusive' ? 'selected' : ''; ?>>
+                                        Exclusive
+                                    </option>
+
+                                    <option value="inclusive"
+                                        <?= ($item['gst_type'] ?? 'exclusive') == 'inclusive' ? 'selected' : ''; ?>>
+                                        Inclusive
+                                    </option>
+
+                                </select>
+                            </div>
+
+                            <div class="stx-field stx-description">
+                                <label>Description</label>
+                                <textarea name="description[]"
+                                          class="stx-control"
+                                          rows="2"><?= e($item['description'] ?? ''); ?></textarea>
+                            </div>
+
+                        </div>
+
+                        <!-- ITEM CALCULATION -->
+                        <div class="stx-item-totals">
+
+                            <div class="stx-item-total">
+                                <span>Base Amount</span>
+                                <strong>₹<span class="item-base">0.00</span></strong>
+                            </div>
+
+                            <div class="stx-item-total">
+                                <span>GST Amount</span>
+                                <strong>₹<span class="item-gst">0.00</span></strong>
+                            </div>
+
+                            <div class="stx-item-total stx-item-grand-total">
+                                <span>Item Total</span>
+                                <strong>₹<span class="item-total">0.00</span></strong>
+                            </div>
+
+                        </div>
+
+                        <div class="stx-item-footer">
+                            <button type="button"
+                                    class="remove-item stx-remove">
+                                <i class="bi bi-trash"></i>
+                                Remove Item
+                            </button>
+                        </div>
+
                     </div>
 
-                    <form action="solar-add-trading-code.php" method="POST"
-                        class="stx-editor-form">
+                <?php endforeach; ?>
 
-                        <input type="hidden"
-                            name="client_id"
-                            value="<?= $client_id; ?>">
+            </div>
 
-                        <?php if ($is_edit): ?>
+            <!-- ADD ITEM -->
+            <button type="button"
+                    id="add-item"
+                    class="stx-add-item">
+                <i class="bi bi-plus-circle"></i>
+                Add More Item
+            </button>
 
-                            <input type="hidden"
-                                name="group_id"
-                                value="<?= $group_id; ?>">
+            <!-- AMOUNT SUMMARY -->
+            <div class="stx-section-heading">
+                <h3>Amount Summary</h3>
+                <p>Live totals across all trading items.</p>
+            </div>
 
-                            <input type="hidden"
-                                name="update_trading_group"
-                                value="1">
+            <div class="stx-summary-card">
 
-                        <?php else: ?>
+                <div class="stx-summary-grid">
 
-                            <input type="hidden"
-                                name="add_trading"
-                                value="1">
+                    <div class="stx-summary-tile">
+                        <label>Base Amount</label>
+                        <h4>
+                            ₹<span id="base" class="total-summary-values">0.00</span>
+                        </h4>
+                    </div>
 
-                        <?php endif; ?>
+                    <div class="stx-summary-tile">
+                        <label>GST Amount</label>
+                        <h4>
+                            ₹<span id="gst" class="total-summary-values">0.00</span>
+                        </h4>
+                    </div>
 
-                        <!-- ITEMS -->
-                        <div class="stx-section-heading">
-                            <h3>Trading Items</h3>
-                            <p>Add each product or service as a separate line item.</p>
-                        </div>
+                    <div class="stx-summary-tile stx-summary-grand-total">
+                        <label>Grand Total</label>
+                        <h4>
+                            ₹<span id="total" class="total-summary-values">0.00</span>
+                        </h4>
+                    </div>
 
-                        <div id="items-container">
+                </div>
 
-                            <?php foreach ($items as $item): ?>
+            </div>
 
-                                <div class="item-row stx-item-card">
+            <!-- ACTION BUTTONS -->
+            <div class="stx-actions">
 
-                                    <div class="stx-item-grid">
+                <button type="submit" class="stx-save">
+                    <i class="bi bi-save"></i>
+                    <?= $is_edit ? 'Update Complete Group' : 'Save Trading'; ?>
+                </button>
 
-                                        <div class="stx-field">
+                <a href="solar-view-trader-details.php?client_id=<?= (int)$client_id; ?>"
+                   class="stx-cancel">
+                    Cancel
+                </a>
 
-                                            <label>Item Name <span class="text-danger">*</span></label>
+            </div>
 
-                                            <input type="text"
-                                                name="item_name[]"
-                                                class="stx-control"
-                                                value="<?= e($item['item_name']); ?>"
-                                                required>
+        </form>
+        <!-- FORM END -->
 
-                                        </div>
 
-                                        <div class="stx-field">
-
-                                            <label>Quantity <span class="text-danger">*</span></label>
-
-                                            <input type="number"
-                                                name="qty[]"
-                                                class="stx-control qty"
-                                                step="0.01"
-                                                min="0.01"
-                                                value="<?= e($item['qty']); ?>"
-                                                required>
-
-                                        </div>
-
-                                        <div class="stx-field">
-
-                                            <label>HSN Code</label>
-
-                                            <input type="text"
-                                                name="hsn_code[]"
-                                                class="stx-control"
-                                                value="<?= e($item['hsn_code']); ?>">
-
-                                        </div>
-
-                                        <div class="stx-field">
-
-                                            <label>Amount Per Item <span class="text-danger">*</span></label>
-
-                                            <input type="number"
-                                                name="amount[]"
-                                                class="stx-control amount"
-                                                step="0.01"
-                                                min="0"
-                                                value="<?= e($item['amount']); ?>"
-                                                required>
-
-                                        </div>
-
-                                        <div class="stx-field">
-
-                                            <label>GST</label>
-
-                                            <select name="gst_rate[]"
-                                                class="stx-control gst-rate">
-
-                                                <option value="5"
-                                                    <?= (float)$item['gst_rate'] == 5 ? 'selected' : ''; ?>>
-                                                    5%
-                                                </option>
-
-                                                <option value="18"
-                                                    <?= (float)$item['gst_rate'] == 18 ? 'selected' : ''; ?>>
-                                                    18%
-                                                </option>
-
-                                            </select>
-
-                                        </div>
-
-                                        <div class="stx-field">
-
-                                            <label>GST Type</label>
-
-                                            <select name="gst_type[]"
-                                                class="stx-control gst-type">
-
-                                                <option value="exclusive"
-                                                    <?= $item['gst_type'] == 'exclusive' ? 'selected' : ''; ?>>
-                                                    Exclusive
-                                                </option>
-
-                                                <option value="inclusive"
-                                                    <?= $item['gst_type'] == 'inclusive' ? 'selected' : ''; ?>>
-                                                    Inclusive
-                                                </option>
-                                            </select>
-                                        </div>
-
-                                        <div class="stx-field stx-description">
-                                            <label>Description</label>
-                                            <textarea name="description[]"
-                                                class="stx-control"
-                                                rows="2"><?= e($item['description']); ?></textarea>
-                                        </div>
-                                    </div>
-
-                                    <!-- ITEM CALCULATION -->
-                                    <div class="stx-item-totals">
-                                        <div class="stx-item-total">
-                                            <span>Base amount</span>
-                                            <strong>₹<span class="item-base">0.00</span></strong>
-                                        </div>
-                                        <div class="stx-item-total">
-                                            <span>GST amount</span>
-                                            <strong>₹<span class="item-gst">0.00</span></strong>
-                                        </div>
-                                        <div class="stx-item-total stx-item-grand-total">
-                                            <span>Item total</span>
-                                            <strong>₹<span class="item-total">0.00</span></strong>
-                                        </div>
-                                    </div>
-
-                                    <div class="stx-item-footer">
-                                        <button type="button"
-                                            class="remove-item stx-remove">
-                                            <i class="bi bi-trash"></i>
-                                            Remove Item
-                                        </button>
-                                    </div>
-                                </div>
-                            <?php endforeach; ?>
-                        </div>
-
-                        <!-- ADD ITEM BUTTON -->
-                        <button type="button"
-                            id="add-item"
-                            class="stx-add-item">
-                            <i class="bi bi-plus-circle"></i>
-                            Add More Item
-                        </button>
-
-                        <div class="stx-section-heading">
-                            <h3>Amount Summary</h3>
-                            <p>Live totals across all trading items.</p>
-                        </div>
-
-                        <!-- TOTAL SUMMARY -->
-                        <div class="stx-summary-card">
-
-                            <div class="stx-summary-grid">
-                                <div class="stx-summary-tile">
-                                    <label>Base Amount</label>
-                                    <h4>₹<span id="base" class="total-summary-values">0.00</span></h4>
-                                </div>
-
-                                <div class="stx-summary-tile">
-                                    <label>GST Amount</label>
-                                    <h4>₹<span id="gst" class="total-summary-values ">0.00</span></h4>
-                                </div>
-
-                                <div class="stx-summary-tile stx-summary-grand-total">
-                                    <label>Grand Total</label>
-                                    <h4>₹<span id="total" class="total-summary-values">0.00</span></h4>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- ACTION BUTTONS -->
-                        <div class="stx-actions">
-
-                            <button type="submit" class="stx-save">
-                                <i class="bi bi-save"></i>
-                                <?= $is_edit ? 'Update Complete Group' : 'Save Trading'; ?>
-                            </button>
-
-                            <a href="solar-view-trader-details.php?client_id=<?= $client_id; ?>"
-                                class="stx-cancel">
-                                Cancel
-                            </a>
-
-                        </div>
-
-                    </form>
 
                 </div>
 

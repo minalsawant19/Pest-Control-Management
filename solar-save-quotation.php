@@ -1,301 +1,183 @@
+
 <?php
 session_start();
 
-/* =========================================
-   LOGIN CHECK
-========================================= */
-if (!isset($_SESSION['email']) || !isset($_SESSION['role'])) {
+if (!isset($_SESSION['email'], $_SESSION['role'])) {
     $_SESSION['msg'] = "You must log in first";
     header("Location: login.php");
     exit();
 }
 
-/* =========================================
-   DATABASE CONNECTION
-========================================= */
 require_once 'db_connect.php';
-
 mysqli_set_charset($conn, "utf8mb4");
 
-/* =========================================
-   REQUEST CHECK
-========================================= */
+function fail($msg) {
+    die(htmlspecialchars($msg, ENT_QUOTES, 'UTF-8'));
+}
+
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    die('Invalid Request');
+    fail("Invalid Request");
 }
 
-/* =========================================
-   GET INQUIRY ID
-========================================= */
-$inquiry_id = isset($_POST['inquiry_id'])
-    ? (int) $_POST['inquiry_id']
-    : 0;
+$inquiry_id = (int)($_POST['inquiry_id'] ?? 0);
+$ref_no = trim($_POST['ref_no'] ?? '');
+$date = trim($_POST['quotation_date'] ?? '');
+$name = trim($_POST['client_name'] ?? '');
+$phone = trim($_POST['client_phone'] ?? '');
+$address = trim($_POST['client_address'] ?? '');
+$email = trim($_POST['client_email'] ?? '');
+$gstin = trim($_POST['customer_gstin'] ?? '');
 
-if ($inquiry_id <= 0) {
-    die("Invalid Inquiry ID");
+if ($inquiry_id <= 0 || $ref_no === '' || $date === '' || $name === '') {
+    fail("Required quotation details are missing.");
 }
 
-/* =========================================
-   FETCH SOLAR INQUIRY
-========================================= */
-$stmt = mysqli_prepare(
-    $conn,
-    "SELECT * FROM tbl_solar_inquiry WHERE id = ?"
-);
+$itemNames = $_POST['item_name'] ?? [];
+$hsn = $_POST['hsn_sac'] ?? [];
+$qtys = $_POST['quantity'] ?? [];
+$units = $_POST['unit'] ?? [];
+$prices = $_POST['price_per_unit'] ?? [];
+$rates = $_POST['gst_rate'] ?? [];
 
-mysqli_stmt_bind_param($stmt, "i", $inquiry_id);
-mysqli_stmt_execute($stmt);
-
-$result = mysqli_stmt_get_result($stmt);
-
-if (!$result || mysqli_num_rows($result) == 0) {
-    die("Solar Inquiry not found");
+if (!is_array($itemNames) || count($itemNames) === 0) {
+    fail("Please add at least one item.");
 }
 
-$inq = mysqli_fetch_assoc($result);
-mysqli_stmt_close($stmt);
+$items = [];
+$subtotal = 0;
+$totalGst = 0;
+$grandTotal = 0;
 
-/* =========================================
-   BASIC DETAILS
-========================================= */
-$ref_no         = trim($_POST['ref_no'] ?? '');
-$quotation_date = $_POST['quotation_date'] ?? '';
+foreach ($itemNames as $i => $itemName) {
+    $itemName = trim($itemName);
 
-$property_type  = trim($_POST['property_type'] ?? '');
-$subject        = trim($_POST['subject'] ?? '');
+    $qty = (float)($qtys[$i] ?? 0);
+    $price = (float)($prices[$i] ?? 0);
+    $rate = (float)($rates[$i] ?? 0);
 
-$plant_capacity_kw = (float)($_POST['plant_capacity_kw'] ?? 0);
-$system_type       = trim($_POST['system_type'] ?? '');
-$total_amount      = (float)($_POST['total_amount'] ?? 0);
-
-/* =========================================
-   AUTO CALCULATIONS
-========================================= */
-$monthly_generation = (int)($plant_capacity_kw * 120);
-$yearly_generation  = $monthly_generation * 12;
-
-$annual_saving = $yearly_generation * 13;
-
-$payback_years = ($annual_saving > 0)
-    ? (string)round($total_amount / $annual_saving, 1)
-    : '0';
-
-/* =========================================
-   COMPONENT DETAILS
-========================================= */
-$panel_spec    = trim($_POST['panel_spec'] ?? '');
-$panel_make    = trim($_POST['panel_make'] ?? '');
-$panel_qty     = trim($_POST['panel_qty'] ?? '');
-
-$inverter_spec = trim($_POST['inverter_spec'] ?? '');
-$inverter_make = trim($_POST['inverter_make'] ?? '');
-$inverter_qty  = trim($_POST['inverter_qty'] ?? '');
-
-$cable_make    = trim($_POST['cable_make'] ?? '');
-$mounting_make = trim($_POST['mounting_make'] ?? '');
-
-$dc_jb_make    = trim($_POST['dc_jb_make'] ?? '');
-$acdb_make     = trim($_POST['acdb_make'] ?? '');
-
-$earthing_make = trim($_POST['earthing_make'] ?? '');
-$earthing_qty  = trim($_POST['earthing_qty'] ?? '');
-
-$net_meter_make = trim($_POST['net_meter_make'] ?? '');
-$net_meter_qty  = trim($_POST['net_meter_qty'] ?? '');
-
-/* =========================================
-   COMMERCIAL CALCULATIONS
-========================================= */
-$supply_installation_amount = (float)(
-    $_POST['supply_installation_amount'] ?? 0
-);
-
-/* =========================================
-   GOVERNMENT SUBSIDY
-========================================= */
-$govt_subsidy_amount = 0;
-
-// Subsidy only for Residential
-if (strpos($property_type, 'Residential') !== false) {
-
-    if ($plant_capacity_kw > 0 && $plant_capacity_kw <= 2) {
-        $govt_subsidy_amount = 68000;
-
-    } elseif ($plant_capacity_kw > 2) {
-        $govt_subsidy_amount = 78000;
+    if ($itemName === '' || $qty <= 0 || $price < 0) {
+        fail("Invalid item details in row " . ($i + 1));
     }
+
+    if (!in_array($rate, [0, 5, 12, 18, 28], true) &&
+        !in_array((string)$rate, ['0','5','12','18','28'], true)) {
+        fail("Invalid GST rate in row " . ($i + 1));
+    }
+
+    $taxable = round($qty * $price, 2);
+    $gst = round($taxable * $rate / 100, 2);
+    $lineTotal = round($taxable + $gst, 2);
+
+    $items[] = [
+        'name' => $itemName,
+        'hsn' => trim($hsn[$i] ?? ''),
+        'qty' => $qty,
+        'unit' => trim($units[$i] ?? ''),
+        'price' => $price,
+        'rate' => $rate,
+        'taxable' => $taxable,
+        'gst' => $gst,
+        'total' => $lineTotal
+    ];
+
+    $subtotal += $taxable;
+    $totalGst += $gst;
+    $grandTotal += $lineTotal;
 }
 
-// Commercial gets no subsidy
+$subtotal = round($subtotal, 2);
+$totalGst = round($totalGst, 2);
+$grandTotal = round($grandTotal, 2);
+$cgst = round($totalGst / 2, 2);
+$sgst = round($totalGst - $cgst, 2);
 
-/* =========================================
-   GST & TOTAL CALCULATIONS
-========================================= */
-$gst_5_amount = round(
-    $supply_installation_amount * 0.05,
-    2
-);
+mysqli_begin_transaction($conn);
 
-$commercial_total = round(
-    $supply_installation_amount + $gst_5_amount,
-    2
-);
+try {
+    $quotationType = 'quotation';
+    $gstRate = 18;
 
-$actual_project_cost = round(
-    $commercial_total - $govt_subsidy_amount,
-    2
-);
+    $stmt = mysqli_prepare($conn, "
+        INSERT INTO tbl_solar_quotation
+        (
+            inquiry_id, ref_no, quotation_date,
+            client_name, client_address, client_phone, client_email,
+            customer_gstin, quotation_type,
+            subtotal, total_amount,
+            cgst_rate, sgst_rate, cgst_amount, sgst_amount
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ");
 
-/* =========================================
-   CLIENT DETAILS FROM SOLAR INQUIRY
-========================================= */
-$client_name    = $inq['name'] ?? '';
-$client_address = $inq['address'] ?? '';
-$client_phone   = $inq['phone'] ?? '';
-$client_email   = $inq['email'] ?? '';
+    if (!$stmt) throw new Exception(mysqli_error($conn));
 
-/* =========================================
-   INSERT INTO TBL_SOLAR_QUOTATION
-========================================= */
-$sql = "INSERT INTO tbl_solar_quotation (
-    inquiry_id,
-    ref_no,
-    quotation_date,
-    client_name,
-    client_address,
-    client_phone,
-    client_email,
-    property_type,
-    subject,
-    plant_capacity_kw,
-    system_type,
-    monthly_generation,
-    yearly_generation,
-    total_amount,
-    annual_saving,
-    payback_years,
-    panel_spec,
-    panel_make,
-    panel_qty,
-    inverter_spec,
-    inverter_make,
-    inverter_qty,
-    cable_make,
-    mounting_make,
-    dc_jb_make,
-    acdb_make,
-    earthing_make,
-    earthing_qty,
-    net_meter_make,
-    net_meter_qty,
-    supply_installation_amount,
-    gst_5_amount,
-    commercial_total,
-    govt_subsidy_amount,
-    actual_project_cost
-) VALUES (
-    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-    ?, ?, ?, ?, ?
-)";
+    mysqli_stmt_bind_param(
+        $stmt,
+        "issssssssdddddd",
+        $inquiry_id,
+        $ref_no,
+        $date,
+        $name,
+        $address,
+        $phone,
+        $email,
+        $gstin,
+        $quotationType,
+        $subtotal,
+        $grandTotal,
+        $gstRate,
+        $gstRate,
+        $cgst,
+        $sgst
+    );
 
-/* =========================================
-   PREPARE STATEMENT
-========================================= */
-$stmt = mysqli_prepare($conn, $sql);
+    if (!mysqli_stmt_execute($stmt)) {
+        throw new Exception(mysqli_stmt_error($stmt));
+    }
 
-if (!$stmt) {
-    die("Prepare Error: " . mysqli_error($conn));
+    $quotation_id = mysqli_insert_id($conn);
+    mysqli_stmt_close($stmt);
+
+    $itemStmt = mysqli_prepare($conn, "
+        INSERT INTO tbl_solar_quotation_items
+        (
+            quotation_id, item_name, hsn_sac,
+            quantity, unit, price_per_unit,
+            gst_rate, taxable_amount, gst_amount, total_amount
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ");
+
+    if (!$itemStmt) throw new Exception(mysqli_error($conn));
+
+    foreach ($items as $item) {
+        mysqli_stmt_bind_param(
+            $itemStmt,
+            "issdsddddd",
+            $quotation_id,
+            $item['name'],
+            $item['hsn'],
+            $item['qty'],
+            $item['unit'],
+            $item['price'],
+            $item['rate'],
+            $item['taxable'],
+            $item['gst'],
+            $item['total']
+        );
+
+        if (!mysqli_stmt_execute($itemStmt)) {
+            throw new Exception(mysqli_stmt_error($itemStmt));
+        }
+    }
+
+    mysqli_stmt_close($itemStmt);
+    mysqli_commit($conn);
+
+    header("Location: solar-generate-quotation.php?id=" . $quotation_id);
+    exit();
+
+} catch (Throwable $e) {
+    mysqli_rollback($conn);
+    fail("Quotation Save Error: " . $e->getMessage());
 }
-
-/*
-   Types:
-   i  = inquiry_id
-   s  = 10 string fields
-   ii = monthly_generation, yearly_generation
-   dd = total_amount, annual_saving
-   s  = payback_years
-   s  = 14 component fields
-   d  = 5 commercial amount fields
-*/
-
-$types = 'i'
-       . str_repeat('s', 10)
-       . 'ii'
-       . 'dd'
-       . 's'
-       . str_repeat('s', 14)
-       . str_repeat('d', 5);
-
-/* =========================================
-   BIND PARAMETERS
-========================================= */
-mysqli_stmt_bind_param(
-    $stmt,
-    $types,
-
-    $inquiry_id,
-    $ref_no,
-    $quotation_date,
-    $client_name,
-    $client_address,
-    $client_phone,
-    $client_email,
-    $property_type,
-    $subject,
-    $plant_capacity_kw,
-    $system_type,
-    $monthly_generation,
-    $yearly_generation,
-    $total_amount,
-    $annual_saving,
-    $payback_years,
-
-    $panel_spec,
-    $panel_make,
-    $panel_qty,
-
-    $inverter_spec,
-    $inverter_make,
-    $inverter_qty,
-
-    $cable_make,
-    $mounting_make,
-    $dc_jb_make,
-    $acdb_make,
-
-    $earthing_make,
-    $earthing_qty,
-
-    $net_meter_make,
-    $net_meter_qty,
-
-    $supply_installation_amount,
-    $gst_5_amount,
-    $commercial_total,
-    $govt_subsidy_amount,
-    $actual_project_cost
-);
-
-/* =========================================
-   EXECUTE QUERY
-========================================= */
-if (!mysqli_stmt_execute($stmt)) {
-    die("DB Error: " . mysqli_stmt_error($stmt));
-}
-
-/* =========================================
-   GET INSERTED QUOTATION ID
-========================================= */
-$quotation_id = mysqli_insert_id($conn);
-
-mysqli_stmt_close($stmt);
-
-/* =========================================
-   REDIRECT TO SOLAR PDF
-========================================= */
-header(
-    "Location: solar-generate-quotation.php?id=" . $quotation_id
-);
-exit();

@@ -173,9 +173,13 @@ if (isset($_POST['add_trading'])) {
 
     try {
 
-        if ($client_id <= 0 || !validDate($trading_date)) {
-            throw new Exception("Invalid Trading Details");
-        }
+        if ($client_id <= 0) {
+    throw new Exception("Invalid Client ID: " . $client_id);
+}
+
+if (!validDate($trading_date)) {
+    throw new Exception("Invalid Trading Date: " . $trading_date);
+}
 
         /* CHECK SOLAR CLIENT */
         $check = mysqli_prepare($conn, "

@@ -97,30 +97,7 @@ function getInvoiceQuery($conn, $start_date, $end_date, $cust_name)
 
             LEFT JOIN tbl_solar_client c
                 ON c.id = i.client_id
-
-
-            UNION ALL
-
-
-            /* =====================================
-               SOLAR INVOICE
-            ===================================== */
-
-            SELECT
-                si.gst_invoice_no,
-                si.client_id,
-                si.cust_name,
-                si.cust_phone,
-                si.invoice_date,
-                si.pdf_file,
-                si.created_at,
-                sc.added_by,
-                'solar' AS record_type
-
-            FROM tbl_solar_invoice si
-
-            LEFT JOIN tbl_solar_client sc
-                ON sc.id = si.client_id
+        
 
         ) AS invoices
 
@@ -520,7 +497,7 @@ $total_records = $result ? mysqli_num_rows($result) : 0;
                                 } else {
 
                                     $pdfPage = $isTrader
-                                        ? 'generate-trader-invoice.php'
+                                        ? 'solar-generate-trader-invoice.php'
                                         : 'solar-generate-invoice.php';
 
                                     $editPage = 'solar-add-invoice.php';
@@ -974,7 +951,7 @@ document.addEventListener('keydown', function(event) {
 // =========================================
 // CLOSE ON SCROLL
 // =========================================
-
+   
 // window.addEventListener('scroll', function() {
 
 //     closeActionMenu();
@@ -995,7 +972,7 @@ window.addEventListener('resize', function() {
 
 // Reset date filters
     function resetDateFilters() {
-
+  
         document.getElementById('start_date').value = '';
         document.getElementById('end_date').value = '';
 

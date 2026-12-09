@@ -1,4 +1,3 @@
-
 <?php
 error_reporting(E_ALL);
 ini_set('display_errors', 1);
@@ -78,82 +77,211 @@ mysqli_stmt_close($stmt);
 $gst_number = $gstData['gst_number'] ?? '';
 
 /* ================= INVOICE NUMBER ================= */
+/* ================= TOTALS FOR GST SUMMARY ================= */
+
+$baseAmount = 0;
+$cgstAmount = 0;
+$sgstAmount = 0;
+$grandTotal = 0;
+
+foreach ($invoiceRows as $item) {
+
+    $baseAmount += (float)($item['base_amount'] ?? 0);
+    $cgstAmount += (float)($item['cgst_amt'] ?? 0);
+    $sgstAmount += (float)($item['sgst_amt'] ?? 0);
+    $grandTotal += (float)($item['item_total'] ?? 0);
+}
+
+$baseAmount = round($baseAmount, 2);
+$cgstAmount = round($cgstAmount, 2);
+$sgstAmount = round($sgstAmount, 2);
+$grandTotal = round($grandTotal, 2);
+
+$invoiceDate = $first['invoice_date'];
+
+$gstType = strtolower(trim($first['gst_mode'] ?? 'inclusive'));
+
+if (!in_array($gstType, ['inclusive', 'exclusive'], true)) {
+    $gstType = 'inclusive';
+}
+
+$comments = $first['notes'] ?? '';
+
+/* ================= COMMON GST INVOICE NUMBER ================= */
 
 $gst_invoice_no = trim($first['gst_invoice_no'] ?? '');
 
-if ($gst_invoice_no !== '') {
+mysqli_begin_transaction($conn);
 
-    // Existing invoice number reuse
+try {
 
-} else {
+    if ($gst_invoice_no !== '') {
 
-    mysqli_begin_transaction($conn);
+        // Existing Solar invoice: reuse its number
+        if (!ctype_digit($gst_invoice_no)) {
+            throw new Exception('Invalid existing Solar invoice number');
+        }
 
-    try {
+        $invoiceNumber = (int)$gst_invoice_no;
 
-        // Lock and generate next invoice number
-        $r = mysqli_query($conn, "
-            SELECT MAX(CAST(gst_invoice_no AS UNSIGNED)) AS last_inv
-            FROM tbl_solar_invoice
-            WHERE gst_invoice_no IS NOT NULL
-              AND gst_invoice_no != ''
+    } else {
+
+        // Generate number from common GST invoice table
+        $numberQuery = mysqli_query($conn, "
+            SELECT COALESCE(MAX(invoice_number), 0) AS last_invoice
+            FROM tbl_gst_invoice
             FOR UPDATE
         ");
 
-        if (!$r) {
+        if (!$numberQuery) {
             throw new Exception(mysqli_error($conn));
         }
 
-        $row = mysqli_fetch_assoc($r);
+        $numberData = mysqli_fetch_assoc($numberQuery);
 
-        $next_invoice = ((int)($row['last_inv'] ?? 0)) + 1;
+        $invoiceNumber = ((int)$numberData['last_invoice']) + 1;
 
-        $gst_invoice_no = (string)$next_invoice;
+        $gst_invoice_no = (string)$invoiceNumber;
 
-        $updateStmt = mysqli_prepare($conn, "
+        // Save common invoice number in all Solar item rows
+        $updateNumber = mysqli_prepare($conn, "
             UPDATE tbl_solar_invoice
             SET gst_invoice_no = ?
             WHERE client_id = ?
               AND created_at = ?
         ");
 
-        if (!$updateStmt) {
+        if (!$updateNumber) {
             throw new Exception(mysqli_error($conn));
         }
 
         mysqli_stmt_bind_param(
-            $updateStmt,
+            $updateNumber,
             'sis',
             $gst_invoice_no,
             $client_id,
             $created_at
         );
 
-        if (!mysqli_stmt_execute($updateStmt)) {
-            throw new Exception(mysqli_stmt_error($updateStmt));
+        if (!mysqli_stmt_execute($updateNumber)) {
+            throw new Exception(mysqli_stmt_error($updateNumber));
         }
 
-        mysqli_stmt_close($updateStmt);
-
-        mysqli_commit($conn);
-
-    } catch (Throwable $e) {
-
-        mysqli_rollback($conn);
-
-        die('Invoice number generation failed: ' . $e->getMessage());
+        mysqli_stmt_close($updateNumber);
     }
+
+    // Check whether Solar summary already exists
+    $check = mysqli_prepare($conn, "
+        SELECT id
+        FROM tbl_gst_invoice
+        WHERE invoice_number = ?
+          AND source_type = 'Solar'
+          AND entity_id = ?
+        LIMIT 1
+    ");
+
+    if (!$check) {
+        throw new Exception(mysqli_error($conn));
+    }
+
+    mysqli_stmt_bind_param(
+        $check,
+        'ii',
+        $invoiceNumber,
+        $client_id
+    );
+
+    mysqli_stmt_execute($check);
+
+    $checkResult = mysqli_stmt_get_result($check);
+    $summaryExists = mysqli_num_rows($checkResult) > 0;
+
+    mysqli_stmt_close($check);
+
+    if (!$summaryExists) {
+
+        // Prevent using a number already assigned to another source
+        $collision = mysqli_prepare($conn, "
+            SELECT id
+            FROM tbl_gst_invoice
+            WHERE invoice_number = ?
+            LIMIT 1
+        ");
+
+        mysqli_stmt_bind_param(
+            $collision,
+            'i',
+            $invoiceNumber
+        );
+
+        mysqli_stmt_execute($collision);
+
+        $collisionResult = mysqli_stmt_get_result($collision);
+
+        if (mysqli_num_rows($collisionResult) > 0) {
+            throw new Exception(
+                'This invoice number is already assigned to another source. Please check existing invoice numbers.'
+            );
+        }
+
+        mysqli_stmt_close($collision);
+
+        // Insert one summary row for this Solar invoice
+        $insert = mysqli_prepare($conn, "
+            INSERT INTO tbl_gst_invoice
+            (
+                client_id,
+                invoice_number,
+                gst_type,
+                amount,
+                cgst,
+                sgst,
+                total_amount,
+                invoice_date,
+                comments,
+                entity_id,
+                source_type,
+                igst,
+                placement_interview_id
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Solar', 0, NULL)
+        ");
+
+        if (!$insert) {
+            throw new Exception(mysqli_error($conn));
+        }
+
+        mysqli_stmt_bind_param(
+            $insert,
+            'iisddddssi',
+            $client_id,
+            $invoiceNumber,
+            $gstType,
+            $baseAmount,
+            $cgstAmount,
+            $sgstAmount,
+            $grandTotal,
+            $invoiceDate,
+            $comments,
+            $client_id
+        );
+
+        if (!mysqli_stmt_execute($insert)) {
+            throw new Exception(mysqli_stmt_error($insert));
+        }
+
+        mysqli_stmt_close($insert);
+    }
+
+    mysqli_commit($conn);
+
+} catch (Throwable $e) {
+
+    mysqli_rollback($conn);
+
+    die('Solar invoice generation failed: ' . $e->getMessage());
 }
 
-/* ================= TOTAL ================= */
-
-$grandTotal = 0;
-
-foreach ($invoiceRows as $row) {
-    $grandTotal += (float)($row['item_total'] ?? 0);
-}
-
-$grandTotal = round($grandTotal, 2);
 
 /* ================= PDF INIT ================= */
 

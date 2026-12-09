@@ -234,24 +234,24 @@ try {
 
     } else {
 
-        // Generate next invoice number
-        $result = mysqli_query($conn, "
-            SELECT MAX(CAST(gst_invoice_no AS UNSIGNED)) AS last_invoice
-            FROM tbl_solar_invoice
-            WHERE gst_invoice_no IS NOT NULL
-              AND gst_invoice_no != ''
-            FOR UPDATE
-        ");
+        // Generate next invoice number from common GST invoice table
+$result = mysqli_query($conn, "
+    SELECT COALESCE(MAX(invoice_number), 0) AS last_invoice
+    FROM tbl_gst_invoice
+    FOR UPDATE
+");
 
-        if (!$result) {
-            throw new Exception(mysqli_error($conn));
-        }
+if (!$result) {
+    throw new Exception(mysqli_error($conn));
+}
 
-        $last = mysqli_fetch_assoc($result);
+$last = mysqli_fetch_assoc($result);
 
-        $gst_invoice_no = (string)(((int)($last['last_invoice'] ?? 0)) + 1);
+$gst_invoice_no = (string)(
+    ((int)($last['last_invoice'] ?? 0)) + 1
+);
 
-        $created_at = date('Y-m-d H:i:s');
+$created_at = date('Y-m-d H:i:s');
     }
 
     /* ================= CALCULATE ITEMS ================= */
@@ -395,6 +395,172 @@ try {
     $total_cgst = round($total_cgst, 2);
     $total_sgst = round($total_sgst, 2);
     $grand_total = round($grand_total, 2);
+
+
+    /* ================= SAVE COMMON GST INVOICE SUMMARY ================= */
+
+$invoiceNumber = (int)$gst_invoice_no;
+
+if ($invoiceNumber <= 0) {
+    throw new Exception('Invalid GST invoice number');
+}
+
+// Common GST table has one GST mode per invoice.
+// So all items must have the same GST mode.
+$summary_gst_type = $items_to_insert[0]['gst_mode'];
+
+foreach ($items_to_insert as $item) {
+    if ($item['gst_mode'] !== $summary_gst_type) {
+        throw new Exception('All items in one invoice must have the same GST mode');
+    }
+}
+
+// Check whether this Solar invoice summary already exists
+$checkSummary = mysqli_prepare($conn, "
+    SELECT id
+    FROM tbl_gst_invoice
+    WHERE invoice_number = ?
+      AND source_type = 'Solar'
+      AND entity_id = ?
+    LIMIT 1
+    FOR UPDATE
+");
+
+if (!$checkSummary) {
+    throw new Exception(mysqli_error($conn));
+}
+
+mysqli_stmt_bind_param(
+    $checkSummary,
+    'ii',
+    $invoiceNumber,
+    $client_id
+);
+
+mysqli_stmt_execute($checkSummary);
+
+$summaryResult = mysqli_stmt_get_result($checkSummary);
+$existingSummary = mysqli_fetch_assoc($summaryResult);
+
+mysqli_stmt_close($checkSummary);
+
+if ($existingSummary) {
+
+    // Update existing summary during invoice edit
+    $updateSummary = mysqli_prepare($conn, "
+        UPDATE tbl_gst_invoice
+        SET
+            client_id = ?,
+            gst_type = ?,
+            amount = ?,
+            cgst = ?,
+            sgst = ?,
+            total_amount = ?,
+            invoice_date = ?,
+            igst = 0,
+            placement_interview_id = NULL
+        WHERE invoice_number = ?
+          AND source_type = 'Solar'
+          AND entity_id = ?
+    ");
+
+    if (!$updateSummary) {
+        throw new Exception(mysqli_error($conn));
+    }
+
+    mysqli_stmt_bind_param(
+        $updateSummary,
+        'isddddsii',
+        $client_id,
+        $summary_gst_type,
+        $subtotal,
+        $total_cgst,
+        $total_sgst,
+        $grand_total,
+        $invoice_date,
+        $invoiceNumber,
+        $client_id
+    );
+
+    if (!mysqli_stmt_execute($updateSummary)) {
+        throw new Exception(mysqli_stmt_error($updateSummary));
+    }
+
+    mysqli_stmt_close($updateSummary);
+
+} else {
+
+    // Make sure this invoice number is not assigned to another source
+    $checkNumber = mysqli_prepare($conn, "
+        SELECT id
+        FROM tbl_gst_invoice
+        WHERE invoice_number = ?
+        LIMIT 1
+        FOR UPDATE
+    ");
+
+    if (!$checkNumber) {
+        throw new Exception(mysqli_error($conn));
+    }
+
+    mysqli_stmt_bind_param($checkNumber, 'i', $invoiceNumber);
+    mysqli_stmt_execute($checkNumber);
+
+    $numberResult = mysqli_stmt_get_result($checkNumber);
+    $numberExists = mysqli_fetch_assoc($numberResult);
+
+    mysqli_stmt_close($checkNumber);
+
+    if ($numberExists) {
+        throw new Exception(
+            'Invoice number already exists in another source: ' . $invoiceNumber
+        );
+    }
+
+    // Insert new Solar summary
+    $insertSummary = mysqli_prepare($conn, "
+        INSERT INTO tbl_gst_invoice
+        (
+            client_id,
+            invoice_number,
+            gst_type,
+            amount,
+            cgst,
+            sgst,
+            total_amount,
+            invoice_date,
+            entity_id,
+            source_type,
+            igst,
+            placement_interview_id
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Solar', 0, NULL)
+    ");
+
+    if (!$insertSummary) {
+        throw new Exception(mysqli_error($conn));
+    }
+
+    mysqli_stmt_bind_param(
+        $insertSummary,
+        'iisddddsi',
+        $client_id,
+        $invoiceNumber,
+        $summary_gst_type,
+        $subtotal,
+        $total_cgst,
+        $total_sgst,
+        $grand_total,
+        $invoice_date,
+        $client_id
+    );
+
+    if (!mysqli_stmt_execute($insertSummary)) {
+        throw new Exception(mysqli_stmt_error($insertSummary));
+    }
+
+    mysqli_stmt_close($insertSummary);
+}
 
     /* ================= INSERT ITEMS ================= */
 

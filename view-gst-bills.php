@@ -317,6 +317,14 @@ background: #31c745 !important;
                             :
                             "";
 
+                            $solarDateFilter = "";
+
+if (!empty($from) && !empty($to)) {
+    $solarDateFilter = "
+        AND gi.invoice_date BETWEEN '$from' AND '$to'
+    ";
+}
+
 
                         $branchFilter = "";
 
@@ -378,7 +386,11 @@ background: #31c745 !important;
 
                                 c.final_amount AS fallback_amount,
 
-                                gi.id AS invoice_id
+                                gi.id AS invoice_id,
+
+NULL AS created_at,
+
+'' AS added_by
 
                             FROM tbl_client c
 
@@ -459,7 +471,11 @@ background: #31c745 !important;
                                     0
                                 ) AS fallback_amount,
 
-                                gi.id AS invoice_id
+                                gi.id AS invoice_id,
+
+NULL AS created_at,
+
+'' AS added_by
 
                             FROM tbl_agreement a
 
@@ -533,7 +549,11 @@ background: #31c745 !important;
                                     0
                                 ) AS fallback_amount,
 
-                                gi.id AS invoice_id
+                                gi.id AS invoice_id,
+
+NULL AS created_at,
+
+'' AS added_by
 
                             FROM tbl_associate asoc
 
@@ -576,6 +596,78 @@ background: #31c745 !important;
                             AND gi.id IS NOT NULL
 
                             $consultantDateFilter
+
+                            
+
+UNION ALL
+
+SELECT
+
+    'Solar' AS source,
+
+    gi.entity_id AS entity_id,
+
+    '—' AS branch,
+
+    'Solar' AS services,
+
+    si.cust_name AS name,
+
+    si.cust_phone AS phone,
+
+    si.billing_address AS address,
+
+    gi.invoice_number,
+
+    gi.invoice_date,
+
+    gi.comments AS invoice_comments,
+
+    si.notes AS comments,
+
+    gi.gst_type,
+
+    gi.amount,
+
+    gi.total_amount,
+
+    gi.total_amount AS fallback_amount,
+
+gi.id AS invoice_id,
+
+si.created_at AS created_at,
+
+si.added_by AS added_by
+
+FROM tbl_gst_invoice gi
+
+INNER JOIN (
+
+    SELECT
+        client_id,
+        si.gst_invoice_no,
+        MAX(si.cust_name) AS cust_name,
+        MAX(si.cust_phone) AS cust_phone,
+        MAX(si.billing_address) AS billing_address,
+        MAX(si.notes) AS notes,
+         MAX(created_at) AS created_at,
+         MAX(c.added_by) AS added_by
+
+    FROM tbl_solar_invoice si
+LEFT JOIN tbl_solar_client c ON c.id = si.client_id
+
+   GROUP BY si.client_id, si.gst_invoice_no
+
+) si
+
+    ON si.client_id = gi.entity_id
+
+    AND CAST(si.gst_invoice_no AS UNSIGNED) = gi.invoice_number
+
+WHERE gi.source_type = 'Solar'
+
+$solarDateFilter
+   
 
                         ) AS final_data
 
@@ -829,17 +921,51 @@ ob_start(); // resume buffering for the rest of the table markup that follows
 
                                         <div class="view-client-action-buttons action-buttons">
 
-                                            <?php if (!empty($row['invoice_id'])): ?>
+                                            <?php if ($row['source'] === 'Solar'): ?>
 
-                                                <a
-                                                    href="edit-gst-invoice.php?id=<?= intval($row['invoice_id']); ?>"
-                                                    class="view-client-edit-btn"
-                                                >
-                                                    Edit
-                                                </a><br>
+    <?php
 
+$solarClientId = (int)$row['entity_id'];
+$solarCreatedAt = $row['created_at'] ?? '';
 
-                                                <?php if ($row['source'] === 'Pest Control'): ?>
+$isTrader = strtolower(trim($row['added_by'] ?? '')) === 'trader';
+
+$solarPdfPage = $isTrader
+    ? 'solar-generate-trader-invoice.php'
+    : 'solar-generate-invoice.php';
+
+$solarPdfUrl = $solarPdfPage
+    . '?client_id=' . $solarClientId
+    . '&created_at=' . urlencode($solarCreatedAt);
+
+?>
+    <!-- VIEW SOLAR INVOICE -->
+    <a
+        href="<?= htmlspecialchars($solarPdfUrl, ENT_QUOTES, 'UTF-8'); ?>"
+        class="view-client-print-btn"
+        target="_blank"
+    >
+        View Solar Invoice
+    </a><br>
+
+    <!-- EDIT SOLAR INVOICE -->
+    <a
+        href="solar-add-invoice.php?client_id=<?= $solarClientId; ?>&edit=1"
+        class="view-client-edit-btn"
+    >
+        Edit Solar Invoice
+    </a>
+
+<?php elseif (!empty($row['invoice_id'])): ?>
+
+    <a
+        href="edit-gst-invoice.php?id=<?= (int)$row['invoice_id']; ?>"
+        class="view-client-edit-btn"
+    > 
+        Edit
+    </a><br>
+
+    <?php if ($row['source'] === 'Pest Control'): ?>
 
                                                      <a
                                                         href="print-tax-invoice-edit.php?invoice_number=<?= urlencode($row['invoice_number']); ?>&show_amc=1"

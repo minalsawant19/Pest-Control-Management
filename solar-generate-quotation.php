@@ -3,979 +3,955 @@ use setasign\Fpdi\Fpdi;
 
 session_start();
 
-/* =========================================
-   LOGIN CHECK
-========================================= */
-if (!isset($_SESSION['email']) || !isset($_SESSION['role'])) {
+if (!isset($_SESSION['email'], $_SESSION['role'])) {
     $_SESSION['msg'] = "You must log in first";
     header("Location: login.php");
     exit();
 }
 
-/* =========================================
-   DATABASE CONNECTION
-========================================= */
 require_once 'db_connect.php';
+require_once __DIR__ . '/vendor/autoload.php';
+
 mysqli_set_charset($conn, "utf8mb4");
 
-/* =========================================
-   VALIDATION
-========================================= */
-if (!isset($_GET['id']) || (int)$_GET['id'] <= 0) {
-    die('Quotation ID missing or invalid');
+function pdfText($value) {
+    $value = (string)($value ?? '');
+    $value = iconv('UTF-8', 'windows-1252//TRANSLIT//IGNORE', $value);
+    return $value === false ? '' : $value;
 }
 
-$id = (int)$_GET['id'];
+function money($value) {
+    return number_format((float)$value, 2, '.', ',');
+}
 
-/* =========================================
-   FETCH SOLAR QUOTATION
-========================================= */
+/* =====================================
+   VALIDATE QUOTATION
+===================================== */
+$id = (int)($_GET['id'] ?? 0);
+
+if ($id <= 0) {
+    die("Invalid quotation ID");
+}
+
+/* =====================================
+   FETCH QUOTATION
+===================================== */
 $stmt = mysqli_prepare(
     $conn,
-    "SELECT * FROM tbl_solar_quotation WHERE id = ?"
+    "SELECT * FROM tbl_solar_quotation WHERE id = ? LIMIT 1"
 );
-
-if (!$stmt) {
-    die("Database Error: " . mysqli_error($conn));
-}
 
 mysqli_stmt_bind_param($stmt, "i", $id);
 mysqli_stmt_execute($stmt);
 
-$result = mysqli_stmt_get_result($stmt);
-
-if (!$result || mysqli_num_rows($result) == 0) {
-    die('Solar Quotation not found');
-}
-
-$q = mysqli_fetch_assoc($result);
+$q = mysqli_fetch_assoc(mysqli_stmt_get_result($stmt));
 mysqli_stmt_close($stmt);
 
-/* =========================================
-   LOAD FPDI + FPDF
-========================================= */
-require __DIR__ . '/vendor/autoload.php';
-
-
-
-/* =========================================
-   HELPER FUNCTIONS
-========================================= */
-
-// Get safe database value
-function qValue($data, $key, $default = '')
-{
-    return isset($data[$key]) && $data[$key] !== null
-        ? trim((string)$data[$key])
-        : $default;
+if (!$q) {
+    die("Quotation not found");
 }
 
-// Format currency
-function qMoney($data, $key)
-{
-    return number_format(
-        (float)($data[$key] ?? 0),
-        2,
-        '.',
-        ','
-    );
-}
+/* =====================================
+   FETCH ITEMS
+===================================== */
+$itemStmt = mysqli_prepare(
+    $conn,
+    "SELECT * FROM tbl_solar_quotation_items
+     WHERE quotation_id = ?
+     ORDER BY id ASC"
+);
 
+mysqli_stmt_bind_param($itemStmt, "i", $id);
+mysqli_stmt_execute($itemStmt);
 
-// ==========================================
-// PDF CELL HELPER FUNCTION
-// ==========================================
-function pdfCell(
-    $pdf,
-    $x,
-    $y,
-    $width,
-    $height,
-    $text,
-    $align = 'C',
-    $font = 'Helvetica',
-    $style = '',
-    $fontSize = 10
-) {
-    $pdf->SetFont($font, $style, $fontSize);
-    $pdf->SetXY($x, $y);
+$itemResult = mysqli_stmt_get_result($itemStmt);
 
-    $pdf->Cell(
-        $width,
-        $height,
-        (string)$text,
-        0,
-        0,
-        $align
-    );
-}
+$items = [];
+$taxSummary = [];
 
-// Center text horizontally and vertically
-function pdfCenteredCell(
-    $pdf,
-    $x,
-    $centerY,
-    $width,
-    $height,
-    $text,
-    $fontSize = 10,
-    $style = ''
-) {
-    $pdf->SetFont('Times', $style, $fontSize);
+$subtotal = 0;
+$totalGst = 0;
+$grandTotal = 0;
 
-    $pdf->SetXY(
-        $x,
-        $centerY - ($height / 2)
-    );
+while ($item = mysqli_fetch_assoc($itemResult)) {
 
-    $pdf->Cell(
-        $width,
-        $height,
-        (string)$text,
-        0,
-        0,
-        'C'
-    );
-}
+    $items[] = $item;
 
-// Multiline text centered vertically
-function pdfMultiCell(
-    $pdf,
-    $x,
-    $centerY,
-    $width,
-    $rowHeight,
-    $text,
-    $fontSize = 9
-) {
-    $text = trim((string)$text);
+    $taxable = (float)$item['taxable_amount'];
+    $gst = (float)$item['gst_amount'];
+    $total = (float)$item['total_amount'];
 
-    if ($text === '') {
-        return;
+    $subtotal += $taxable;
+    $totalGst += $gst;
+    $grandTotal += $total;
+
+    $rate = (string)$item['gst_rate'];
+
+    if (!isset($taxSummary[$rate])) {
+        $taxSummary[$rate] = [
+            'taxable' => 0,
+            'gst' => 0
+        ];
     }
 
-    $pdf->SetFont('Times', '', $fontSize);
+    $taxSummary[$rate]['taxable'] += $taxable;
+    $taxSummary[$rate]['gst'] += $gst;
+}
 
-    $lineHeight = 4;
+mysqli_stmt_close($itemStmt);
 
-    $words = preg_split('/\s+/', $text);
+if (count($items) === 0) {
+    die("No quotation items found.");
+}
 
-    $lines = [];
+$subtotal = round($subtotal, 2);
+$totalGst = round($totalGst, 2);
+$grandTotal = round($grandTotal, 2);
+
+$cgstTotal = round($totalGst / 2, 2);
+$sgstTotal = round($totalGst - $cgstTotal, 2);
+
+/* =====================================
+   AMOUNT IN WORDS
+===================================== */
+function numberWords($number) {
+
+    $ones = [
+        '', 'One', 'Two', 'Three', 'Four', 'Five',
+        'Six', 'Seven', 'Eight', 'Nine', 'Ten',
+        'Eleven', 'Twelve', 'Thirteen', 'Fourteen',
+        'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen',
+        'Nineteen'
+    ];
+
+    $tens = [
+        '', '', 'Twenty', 'Thirty', 'Forty',
+        'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'
+    ];
+
+    $convert = function($n) use (&$convert, $ones, $tens) {
+
+        if ($n < 20) {
+            return $ones[$n];
+        }
+
+        if ($n < 100) {
+            return trim(
+                $tens[(int)($n / 10)] . ' ' .
+                $ones[$n % 10]
+            );
+        }
+
+        if ($n < 1000) {
+            return trim(
+                $ones[(int)($n / 100)] . ' Hundred ' .
+                $convert($n % 100)
+            );
+        }
+
+        return '';
+    };
+
+    $number = (int)$number;
+
+    if ($number === 0) {
+        return 'Zero';
+    }
+
+    $parts = [];
+
+    $crore = (int)($number / 10000000);
+    $number %= 10000000;
+
+    $lakh = (int)($number / 100000);
+    $number %= 100000;
+
+    $thousand = (int)($number / 1000);
+    $number %= 1000;
+
+    if ($crore) {
+        $parts[] = $convert($crore) . ' Crore';
+    }
+
+    if ($lakh) {
+        $parts[] = $convert($lakh) . ' Lakh';
+    }
+
+    if ($thousand) {
+        $parts[] = $convert($thousand) . ' Thousand';
+    }
+
+    if ($number) {
+        $parts[] = $convert($number);
+    }
+
+    return implode(' ', $parts);
+}
+
+$rupees = (int)floor($grandTotal);
+$paise = (int)round(($grandTotal - $rupees) * 100);
+
+$amountWords = numberWords($rupees) . ' Rupees';
+
+if ($paise > 0) {
+    $amountWords .= ' and ' . numberWords($paise) . ' Paise';
+}
+
+$amountWords .= ' Only';
+
+/* =====================================
+   LOAD YOUR SHUL LETTERHEAD PDF
+===================================== */
+$templatePath = __DIR__ .
+    '/templates/ME-Blank-LetterHead.pdf';
+
+if (!file_exists($templatePath)) {
+    die("SHUL VENTURES letterhead PDF not found in templates folder.");
+}
+
+$pdf = new Fpdi('P', 'mm', 'A4');
+
+$pdf->SetMargins(10, 10, 10);
+$pdf->SetAutoPageBreak(false);
+
+$pageCount = $pdf->setSourceFile($templatePath);
+$templateId = $pdf->importPage(1);
+$templateSize = $pdf->getTemplateSize($templateId);
+
+$pageWidth = $templateSize['width'];
+$pageHeight = $templateSize['height'];
+
+/* =====================================
+   HELPER: ADD LETTERHEAD PAGE
+===================================== */
+function addLetterheadPage($pdf, $templateId, $width, $height) {
+
+    $pdf->AddPage('P', [$width, $height]);
+
+    // Existing logo/header/footer will remain visible.
+    $pdf->useTemplate($templateId, 0, 0, $width, $height);
+
+    $pdf->SetTextColor(0, 0, 0);
+    $pdf->SetDrawColor(0, 0, 0);
+}
+
+/* =====================================
+   FIRST PAGE
+===================================== */
+addLetterheadPage(
+    $pdf,
+    $templateId,
+    $pageWidth,
+    $pageHeight
+);
+
+/*
+   Letterhead already has company logo and details.
+   Start quotation content below the top logo area.
+*/
+
+$left = 10;
+$right = 200;
+$y = 29;
+
+
+/* =====================================
+   QUOTATION TITLE
+===================================== */
+
+$pdf->SetXY(10, 29);
+$pdf->SetFont('Arial', 'B', 13);
+$pdf->Cell(190, 8, 'QUOTATION', 0, 1, 'C');
+
+$pdf->Line(85, 37, 125, 37);
+
+$y = 41;
+
+/* =====================================
+   ESTIMATE BOXES
+===================================== */
+
+$boxX = 10;
+$boxY = $y;
+$boxW = 190;
+$boxH = 31;
+
+// Outer border
+$pdf->Rect($boxX, $boxY, $boxW, $boxH);
+
+// Vertical dividing line
+$pdf->Line(105, $boxY, 105, $boxY + $boxH);
+
+// Heading separator
+$pdf->Line(10, $boxY + 7, 200, $boxY + 7);
+
+// Left heading
+$pdf->SetFont('Arial', 'B', 8);
+$pdf->SetXY(11, $boxY + 1);
+$pdf->Cell(93, 5, 'Estimate For:', 0, 0, 'L');
+
+// Right heading
+$pdf->SetXY(106, $boxY + 1);
+$pdf->Cell(93, 5, 'Estimate Details:', 0, 0, 'L');
+
+// Client details
+$pdf->SetFont('Arial', 'B', 7);
+$pdf->SetXY(12, $boxY + 9);
+$pdf->Cell(90, 4, pdfText($q['client_name']), 0, 1);
+
+$pdf->SetFont('Arial', '', 7);
+$pdf->SetX(12);
+$pdf->MultiCell(90, 3.5, pdfText($q['client_address'] ?? ''));
+
+$pdf->SetX(12);
+$pdf->Cell(90, 4, 'Contact No: ' . pdfText($q['client_phone'] ?? ''), 0, 1);
+
+$pdf->SetX(12);
+$pdf->Cell(90, 4, 'Email: ' . pdfText($q['client_email'] ?? ''), 0, 1);
+
+if (!empty($q['customer_gstin'])) {
+    $pdf->SetX(12);
+    $pdf->Cell(90, 4, 'GSTIN: ' . pdfText($q['customer_gstin']), 0, 1);
+}
+
+// Estimate details
+$pdf->SetFont('Arial', '', 7);
+
+$pdf->SetXY(108, $boxY + 10);
+$pdf->Cell(88, 5, 'No: ' . pdfText($q['ref_no']), 0, 1);
+
+$pdf->SetX(108);
+$pdf->Cell(88, 5, 'Date: ' . date('d-m-Y', strtotime($q['quotation_date'])), 0, 1);
+
+$y = $boxY + $boxH + 3;
+$pdf->SetY($y);
+
+
+
+/* =====================================
+   PRODUCT TABLE - REFERENCE IMAGE DESIGN
+===================================== */
+
+// Table columns
+$headers = [
+    'Sr',
+    'Item Name',
+    'HSN/SAC',
+    'Quantity',
+    'Unit',
+    'Price/Unit',
+    'CGST(%)',
+    'Amount'
+];
+
+// Total width = 190 mm
+$columns = [8, 58, 22, 17, 15, 23, 24, 23];
+
+$tableX = 10;
+$tableStartY = $pdf->GetY();
+
+$pdf->SetFont('Arial', 'B', 7);
+$pdf->SetFillColor(255, 255, 255);
+
+// Draw table header
+$pdf->SetX($tableX);
+
+foreach ($headers as $i => $heading) {
+
+    $pdf->Cell(
+        $columns[$i],
+        8,
+        pdfText($heading),
+        1,
+        0,
+        'C',
+        true
+    );
+}
+
+$pdf->Ln();
+
+$pdf->SetFont('Arial', '', 7);
+
+$sr = 1;
+$actualRowsHeight = 0;
+
+// Product rows
+foreach ($items as $item) {
+
+    $name = pdfText($item['item_name']);
+
+    $qty = (float)$item['quantity'];
+    $price = (float)$item['price_per_unit'];
+    $gstRate = (float)$item['gst_rate'];
+    $gstAmount = (float)$item['gst_amount'];
+    $lineTotal = (float)$item['total_amount'];
+
+    // Calculate item name height
+    $nameWidth = $columns[1] - 2;
+
+    $words = explode(' ', $name);
+    $lines = 1;
     $currentLine = '';
 
     foreach ($words as $word) {
 
-        $testLine = ($currentLine === '')
-            ? $word
-            : $currentLine . ' ' . $word;
+        $testLine = trim($currentLine . ' ' . $word);
 
-        if ($pdf->GetStringWidth($testLine) > $width) {
-
-            if ($currentLine !== '') {
-                $lines[] = $currentLine;
-            }
-
+        if ($pdf->GetStringWidth($testLine) > $nameWidth) {
+            $lines++;
             $currentLine = $word;
-
         } else {
-
             $currentLine = $testLine;
-
         }
     }
 
-    if ($currentLine !== '') {
-        $lines[] = $currentLine;
+    $rowHeight = max(9, $lines * 4);
+
+    $rowY = $pdf->GetY();
+
+    // Prevent row from going beyond page
+    if ($rowY + $rowHeight > 195) {
+
+        $pdf->AddPage('P', [$pageWidth, $pageHeight]);
+
+        $pdf->useTemplate($templateId, 0, 0, $pageWidth, $pageHeight);
+
+        $pdf->SetTextColor(0, 0, 0);
+        $pdf->SetDrawColor(0, 0, 0);
+
+        $pdf->SetY(35);
+
+        $rowY = $pdf->GetY();
     }
 
-    $textHeight = count($lines) * $lineHeight;
+    $x = $tableX;
 
-    $startY = $centerY - ($textHeight / 2);
+    // Sr
+    $pdf->Rect($x, $rowY, $columns[0], $rowHeight);
+    $pdf->SetXY($x, $rowY);
+    $pdf->Cell($columns[0], $rowHeight, $sr++, 0, 0, 'C');
+    $x += $columns[0];
 
-    $pdf->SetXY($x, $startY);
+    // Item Name
+    $pdf->Rect($x, $rowY, $columns[1], $rowHeight);
+    $pdf->SetXY($x + 1, $rowY + 1);
+    $pdf->MultiCell($nameWidth, 4, $name, 0, 'L');
+    $x += $columns[1];
 
-    $pdf->MultiCell(
-        $width,
-        $lineHeight,
-        implode("\n", $lines),
+    // HSN/SAC
+    $pdf->Rect($x, $rowY, $columns[2], $rowHeight);
+    $pdf->SetXY($x, $rowY);
+    $pdf->Cell(
+        $columns[2],
+        $rowHeight,
+        pdfText($item['hsn_sac']),
+        0,
+        0,
+        'C'
+    );
+    $x += $columns[2];
+
+    // Quantity
+    $pdf->Rect($x, $rowY, $columns[3], $rowHeight);
+    $pdf->SetXY($x, $rowY);
+    $pdf->Cell(
+        $columns[3],
+        $rowHeight,
+        money($qty),
+        0,
+        0,
+        'C'
+    );
+    $x += $columns[3];
+
+    // Unit
+    $pdf->Rect($x, $rowY, $columns[4], $rowHeight);
+    $pdf->SetXY($x, $rowY);
+    $pdf->Cell(
+        $columns[4],
+        $rowHeight,
+        pdfText($item['unit']),
+        0,
+        0,
+        'C'
+    );
+    $x += $columns[4];
+
+    // Price per unit
+    $pdf->Rect($x, $rowY, $columns[5], $rowHeight);
+    $pdf->SetXY($x, $rowY);
+    $pdf->Cell(
+        $columns[5],
+        $rowHeight,
+        money($price),
+        0,
+        0,
+        'R'
+    );
+    $x += $columns[5];
+
+    // CGST percentage
+    $pdf->Rect($x, $rowY, $columns[6], $rowHeight);
+    $pdf->SetXY($x, $rowY);
+    $pdf->Cell(
+        $columns[6],
+        $rowHeight,
+        number_format($gstRate / 2, 2) . '%',
+        0,
+        0,
+        'C'
+    );
+    $x += $columns[6];
+
+    // Amount
+    $pdf->Rect($x, $rowY, $columns[7], $rowHeight);
+    $pdf->SetXY($x, $rowY);
+    $pdf->Cell(
+        $columns[7],
+        $rowHeight,
+        money($lineTotal),
+        0,
+        0,
+        'R'
+    );
+
+    $pdf->SetY($rowY + $rowHeight);
+
+    $actualRowsHeight += $rowHeight;
+}
+
+/* =====================================
+   EXTEND TABLE HEIGHT LIKE REFERENCE
+===================================== */
+
+// Keep blank space below products
+$minimumTableBottom = 200;
+
+$currentY = $pdf->GetY();
+
+if ($currentY < $minimumTableBottom) {
+
+    $blankHeight = $minimumTableBottom - $currentY;
+
+    $x = $tableX;
+
+    foreach ($columns as $width) {
+
+        $pdf->Rect(
+            $x,
+            $currentY,
+            $width,
+            $blankHeight
+        );
+
+        $x += $width;
+    }
+
+    $pdf->SetY($minimumTableBottom);
+}
+
+/* =====================================
+   PRODUCT TABLE TOTAL ROW
+===================================== */
+
+$pdf->SetFont('Arial', 'B', 7);
+
+$pdf->Cell(
+    167,
+    7,
+    'Total',
+    1,
+    0,
+    'R'
+);
+
+$pdf->Cell(
+    23,
+    7,
+    money($grandTotal),
+    1,
+    1,
+    'R'
+);
+
+
+/* =====================================
+   TAX SUMMARY + TOTALS SIDE BY SIDE
+===================================== */
+
+$pdf->Ln(2);
+
+$summaryY = $pdf->GetY();
+
+$taxX = 10;
+$taxW = 120;
+
+$totalX = 130;
+$totalW = 70;
+
+// Tax Summary heading
+$pdf->SetFont('Arial', 'B', 8);
+
+$pdf->SetXY($taxX, $summaryY);
+
+$pdf->Cell(
+    $taxW,
+    6,
+    'Tax Summary:',
+    0,
+    1,
+    'L'
+);
+
+// Tax table headers
+$taxHeaders = [
+    'HSN/SAC',
+    'Taxable',
+    'CGST%',
+    'CGST Amt',
+    'SGST%',
+    'SGST Amt',
+    'Total Tax'
+];
+
+$taxWidths = [17, 22, 13, 18, 13, 18, 19];
+
+$pdf->SetFont('Arial', 'B', 6);
+
+$pdf->SetX($taxX);
+
+foreach ($taxHeaders as $i => $heading) {
+
+    $pdf->Cell(
+        $taxWidths[$i],
+        8,
+        pdfText($heading),
+        1,
         0,
         'C'
     );
 }
 
+$pdf->Ln();
 
+$pdf->SetFont('Arial', '', 6);
 
-/* =========================================
-   INIT PDF
-========================================= */
-$pdf = new Fpdi();
+/* =====================================
+   GROUP TAX BY HSN AND GST RATE
+===================================== */
 
-$template = __DIR__ . '/templates/Shul Ventures Quotation Sample 6.pdf';
+$hsnSummary = [];
 
-if (!file_exists($template)) {
-    die("Quotation PDF template not found");
-}
+foreach ($items as $item) {
 
-$pageCount = $pdf->setSourceFile($template);
+    $key = trim((string)$item['hsn_sac']) . '|' .
+           (string)$item['gst_rate'];
 
-if ($pageCount < 6) {
-    die("PDF template must contain at least 6 pages");
-}
+    if (!isset($hsnSummary[$key])) {
 
-/* =========================================
-   PAGE 1 - CLIENT DETAILS
-========================================= */
-$pdf->AddPage();
-
-$tpl = $pdf->importPage(1);
-$pdf->useTemplate($tpl, 0, 0, 210);
-
-$pdf->SetFont('Times', '', 11);
-
-// Ref No
-$pdf->SetXY(28, 31);
-$pdf->Write(6, $q['ref_no'] ?? '');
-
-// Date
-$pdf->SetXY(180, 31);
-
-$quotationDate = !empty($q['quotation_date'])
-    ? date('d/m/Y', strtotime($q['quotation_date']))
-    : '';
-
-$pdf->Write(6, $quotationDate);
-
-// Client details
-$toX = 20;
-$toY = 48;
-$currentY = $toY;
-
-// To
-$pdf->SetFont('Times', '', 11);
-$pdf->SetXY($toX, $currentY);
-$pdf->Write(6, "");
-$currentY += 5;
-
-// Client Name
-$pdf->SetFont('Times', 'B', 11);
-$pdf->SetXY($toX, $currentY);
-$pdf->Write(6, strtoupper($q['client_name'] ?? ''));
-$currentY += 5;
-
-// Address
-$pdf->SetFont('Times', '', 11);
-$pdf->SetXY($toX, $currentY);
-
-$pdf->MultiCell(
-    70,
-    4.5,
-    strtoupper($q['client_address'] ?? '')
-);
-
-$currentY = $pdf->GetY();
-
-// Mobile
-$pdf->SetXY($toX, $currentY);
-
-$pdf->MultiCell(
-    70,
-    5,
-    "Mo. No. " . ($q['client_phone'] ?? '')
-);
-
-$currentY = $pdf->GetY();
-
-// Connection No (optional)
-if (!empty($q['connection_no'])) {
-
-    $pdf->SetXY($toX, $currentY);
-
-    $pdf->MultiCell(
-        70,
-        5,
-        "CON. NO. " . $q['connection_no']
-    );
-
-    $currentY = $pdf->GetY() + 2;
-}
-
-// Property Type
-$pdf->SetFont('Times', 'B', 11);
-$pdf->SetXY($toX, $currentY);
-
-$pdf->Write(
-    6,
-    strtoupper($q['property_type'] ?? '')
-);
-
-// Subject
-$pdf->SetFont('Times', 'BU', 11);
-$pdf->SetXY(30, 88.8);
-
-$pdf->MultiCell(
-    170,
-    6,
-    $q['subject'] ?? ''
-);
-
-// Plant Capacity
-$pdf->SetFont('Times', 'BU', 10);
-$pdf->SetXY(81, 120);
-
-$bodyText = ($q['plant_capacity_kw'] ?? '') . "   ";
-
-$pdf->MultiCell(170, 6, $bodyText);
-
-
-/* =====================================================
-   PAGE 2 - SUMMARY OF PROPOSAL
-===================================================== */
-
-$tpl2 = $pdf->importPage(2);
-$size = $pdf->getTemplateSize($tpl2);
-
-$pdf->AddPage(
-    $size['orientation'],
-    [$size['width'], $size['height']]
-);
-
-$pdf->useTemplate(
-    $tpl2,
-    0,
-    0,
-    $size['width'],
-    $size['height']
-);
-/* =====================================================
-   PAGE 2A - SUMMARY TABLE
-===================================================== */
-
-/*
- * Original template:
- *
- * Description column: X 12.7 to 105.0
- * Detail column:      X 105.0 to 197.5
- */
-
-$summaryDetailX = 105.0;
-$summaryDetailWidth = 92.5;
-
-$summaryRows = [
-    1 => 48.7,
-    2 => 55.5,
-    3 => 62.4,
-    4 => 69.3,
-    5 => 76.2,
-    6 => 83.1,
-    7 => 90.0,
-    8 => 96.8
-];
-
-$summaryData = [
-
-    1 => qValue($q, 'plant_capacity_kw') . ' KWp',
-
-    2 => qValue($q, 'system_type'),
-
-    3 => qValue($q, 'monthly_generation', '0') . ' Units',
-
-    4 => qValue($q, 'yearly_generation', '0') . ' Units',
-
-    5 => 'Included',
-
-    6 => 'INR ' . qMoney($q, 'total_amount'),
-
-    7 => 'INR ' . qMoney($q, 'annual_saving'),
-
-    8 => qValue($q, 'payback_years', '0') . ' Years'
-
-];
-
-foreach ($summaryData as $row => $value) {
-
-    $style = in_array($row, [6, 7], true) ? 'BU' : '';
-
-    pdfCenteredCell(
-        $pdf,
-        $summaryDetailX,
-        $summaryRows[$row],
-        $summaryDetailWidth,
-        6,
-        $value,
-        10,
-        $style
-    );
-}
-
-/* =====================================================
-   PAGE 2B - COMPONENT TABLE
-===================================================== */
-
-/*
- * Actual component table boundaries:
- *
- * ITEM            : 12.7 - 55.0
- * SPECIFICATIONS  : 55.0 - 125.6
- * MAKE            : 125.6 - 158.7
- * QTY/STANDARDS   : 158.7 - 197.5
- */
-
-$componentX = [
-
-    1 => 12.7,
-    2 => 55.0,
-    3 => 125.6,
-    4 => 158.7
-
-];
-
-$componentWidth = [
-
-    1 => 42.3,
-    2 => 70.6,
-    3 => 33.1,
-    4 => 38.8
-
-];
-
-/*
- * Vertical centers of component rows.
- */
-
-$componentCenter = [
-
-    1 => 136.8,  // Panels
-
-    2 => 145.2,  // Inverter
-
-    3 => 160.4,  // DC Cable
-
-    4 => 179.6,  // AC Cable
-
-    5 => 192.2,  // Mounting Structure
-
-    6 => 207.3,  // DC Junction Box
-
-    7 => 226.7,  // AC Distribution Board
-
-    8 => 243.0,  // Earthing
-
-    9 => 256.3   // Net Meter
-
-];
-
-/*
- * COMPONENT MAKE / QTY HELPER
- */
-
-function writeComponentValue(
-    $pdf,
-    $row,
-    $column,
-    $text,
-    $componentX,
-    $componentWidth,
-    $componentCenter,
-    $fontSize = 9
-) {
-
-    pdfCenteredCell(
-        $pdf,
-        $componentX[$column],
-        $componentCenter[$row],
-        $componentWidth[$column],
-        6,
-        $text,
-        $fontSize,
-        'B'
-    );
-}
-
-/*
- * COMPONENT SPECIFICATION HELPER
- */
-
-function writeComponentSpec(
-    $pdf,
-    $row,
-    $text,
-    $componentX,
-    $componentWidth,
-    $componentCenter,
-    $rowHeight = 8
-) {
-
-    if (trim((string)$text) === '') {
-        return;
+        $hsnSummary[$key] = [
+            'hsn' => $item['hsn_sac'],
+            'rate' => (float)$item['gst_rate'],
+            'taxable' => 0,
+            'gst' => 0
+        ];
     }
 
-    pdfMultiCell(
-        $pdf,
-        $componentX[2] + 2,
-        $componentCenter[$row],
-        $componentWidth[2] - 4,
-        $rowHeight,
-        $text,
-        9
-    );
+    $hsnSummary[$key]['taxable'] +=
+        (float)$item['taxable_amount'];
+
+    $hsnSummary[$key]['gst'] +=
+        (float)$item['gst_amount'];
 }
 
-/* ---------------- PANELS ---------------- */
+// Tax summary rows
+foreach ($hsnSummary as $tax) {
 
-writeComponentSpec(
-    $pdf,
-    1,
-    qValue($q, 'panel_spec'),
-    $componentX,
-    $componentWidth,
-    $componentCenter,
-    8
-);
+    $half = round($tax['gst'] / 2, 2);
 
-writeComponentValue(
-    $pdf,
-    1,
-    3,
-    qValue($q, 'panel_make'),
-    $componentX,
-    $componentWidth,
-    $componentCenter
-);
+    $otherHalf = round(
+        $tax['gst'] - $half,
+        2
+    );
 
-writeComponentValue(
-    $pdf,
-    1,
-    4,
-    qValue($q, 'panel_qty'),
-    $componentX,
-    $componentWidth,
-    $componentCenter
-);
+    $halfRate = $tax['rate'] / 2;
 
-/* ---------------- INVERTER ---------------- */
+    $values = [
+        pdfText($tax['hsn']),
+        money($tax['taxable']),
+        $halfRate . '%',
+        money($half),
+        $halfRate . '%',
+        money($otherHalf),
+        money($tax['gst'])
+    ];
 
-writeComponentSpec(
-    $pdf,
-    2,
-    qValue($q, 'inverter_spec'),
-    $componentX,
-    $componentWidth,
-    $componentCenter,
-    8
-);
+    $pdf->SetX($taxX);
 
-writeComponentValue(
-    $pdf,
-    2,
-    3,
-    qValue($q, 'inverter_make'),
-    $componentX,
-    $componentWidth,
-    $componentCenter
-);
+    foreach ($values as $i => $value) {
 
-writeComponentValue(
-    $pdf,
-    2,
-    4,
-    qValue($q, 'inverter_qty'),
-    $componentX,
-    $componentWidth,
-    $componentCenter
-);
+        $pdf->Cell(
+            $taxWidths[$i],
+            7,
+            $value,
+            1,
+            0,
+            $i == 0 || $i == 2 || $i == 4 ? 'C' : 'R'
+        );
+    }
 
-/* ---------------- DC CABLE ---------------- */
+    $pdf->Ln();
+}
 
-writeComponentValue(
-    $pdf,
-    3,
-    3,
-    qValue($q, 'cable_make'),
-    $componentX,
-    $componentWidth,
-    $componentCenter
-);
+/* =====================================
+   TOTAL AMOUNT BOX - RIGHT SIDE
+===================================== */
 
-/* ---------------- AC CABLE ---------------- */
+$totalY = $summaryY;
 
-writeComponentValue(
-    $pdf,
-    4,
-    3,
-    qValue($q, 'cable_make'),
-    $componentX,
-    $componentWidth,
-    $componentCenter
-);
+$pdf->SetFont('Arial', '', 7);
 
-/* ---------------- MOUNTING STRUCTURE ---------------- */
+$pdf->SetXY($totalX, $totalY);
 
-writeComponentValue(
-    $pdf,
-    5,
-    3,
-    qValue($q, 'mounting_make'),
-    $componentX,
-    $componentWidth,
-    $componentCenter
-);
-
-/* ---------------- DC JUNCTION BOX ---------------- */
-
-writeComponentValue(
-    $pdf,
-    6,
-    3,
-    qValue($q, 'dc_jb_make'),
-    $componentX,
-    $componentWidth,
-    $componentCenter
-);
-
-/* ---------------- AC DISTRIBUTION BOARD ---------------- */
-
-writeComponentValue(
-    $pdf,
+$pdf->Cell(
+    42,
     7,
-    3,
-    qValue($q, 'acdb_make'),
-    $componentX,
-    $componentWidth,
-    $componentCenter
+    'Sub Total',
+    1,
+    0,
+    'L'
 );
 
-/* ---------------- EARTHING ---------------- */
+$pdf->Cell(
+    28,
+    7,
+    money($subtotal),
+    1,
+    1,
+    'R'
+);
 
-writeComponentValue(
-    $pdf,
+$pdf->SetX($totalX);
+
+$pdf->Cell(
+    42,
+    7,
+    'CGST',
+    1,
+    0,
+    'L'
+);
+
+$pdf->Cell(
+    28,
+    7,
+    money($cgstTotal),
+    1,
+    1,
+    'R'
+);
+
+$pdf->SetX($totalX);
+
+$pdf->Cell(
+    42,
+    7,
+    'SGST',
+    1,
+    0,
+    'L'
+);
+
+$pdf->Cell(
+    28,
+    7,
+    money($sgstTotal),
+    1,
+    1,
+    'R'
+);
+
+// Grand total
+$pdf->SetFont('Arial', 'B', 8);
+
+$pdf->SetX($totalX);
+
+$pdf->Cell(
+    42,
     8,
-    3,
-    qValue($q, 'earthing_make'),
-    $componentX,
-    $componentWidth,
-    $componentCenter
+    'Total',
+    1,
+    0,
+    'L'
 );
 
-writeComponentValue(
-    $pdf,
+$pdf->Cell(
+    28,
     8,
+    money($grandTotal),
+    1,
+    1,
+    'R'
+);
+
+/* =====================================
+   AMOUNT IN WORDS
+===================================== */
+
+$wordsY = max(
+    $pdf->GetY(),
+    $pdf->GetY() > $summaryY ? $pdf->GetY() : $summaryY
+);
+
+$pdf->SetXY(10, $wordsY + 3);
+
+$pdf->SetFont('Arial', 'B', 7);
+
+$pdf->Cell(
+    190,
+    5,
+    'Estimate Amount In Words:',
+    0,
+    1,
+    'L'
+);
+
+$pdf->SetFont('Arial', '', 7);
+
+$pdf->SetX(10);
+
+$pdf->MultiCell(
+    190,
     4,
-    qValue($q, 'earthing_qty'),
-    $componentX,
-    $componentWidth,
-    $componentCenter
+    pdfText($amountWords),
+    0,
+    'L'
 );
 
-/* ---------------- NET METER ---------------- */
 
-writeComponentValue(
-    $pdf,
-    9,
-    3,
-    qValue($q, 'net_meter_make'),
-    $componentX,
-    $componentWidth,
-    $componentCenter
+/* =====================================
+   AUTHORIZED SIGNATORY BOX
+===================================== */
+
+$signY = max(
+    $pdf->GetY() + 5,
+    255
 );
 
-writeComponentValue(
-    $pdf,
-    9,
-    4,
-    qValue($q, 'net_meter_qty'),
-    $componentX,
-    $componentWidth,
-    $componentCenter
-);
+// New page if required
+if ($signY + 30 > $pageHeight - 5) {
 
-/* =====================================================
-   PAGE 3 - PRICE SUMMARY
-===================================================== */
+    $pdf->AddPage('P', [$pageWidth, $pageHeight]);
 
-$pdf->AddPage('P', 'A4');
-
-$tpl3 = $pdf->importPage(3);
-
-$pdf->useTemplate($tpl3, 0, 0, 210, 297);
-
-/* =====================================================
-   PAGE 3A - PLANT CAPACITY
-===================================================== */
-
-pdfCell(
-    $pdf,
-    83,
-    44.0,
-    12,
-    6,
-    qValue($q, 'plant_capacity_kw'),
-    'C',
-    'Helvetica',
-    'B',
-    10
-);
-
-/* =====================================================
-   PAGE 3B - PRICE TABLE
-===================================================== */
-
-/*
- * Actual Amount column:
- * X = approximately 152.4 mm
- * Width = approximately 45.1 mm
- */
-
-$priceX = 152.4;
-$priceWidth = 45.1;
-
-$priceCenter = [
-
-    1 => 47.3,  // Supply installation
-
-    2 => 53.6,  // GST 5%
-
-    3 => 60.0,  // Net Metering
-
-    4 => 66.3,  // Total
-
-    5 => 72.7,  // Load Expansion
-
-    6 => 79.0,  // Structure 18% GST
-
-    7 => 85.4,  // Government Subsidy
-
-    8 => 91.7   // Actual Project Cost
-
-];
-
-/* SUPPLY & INSTALLATION */
-
-pdfCenteredCell(
-    $pdf,
-    $priceX,
-    $priceCenter[1],
-    $priceWidth,
-    6,
-    'INR ' . qMoney($q, 'supply_installation_amount'),
-    10,
-    'B'
-);
-
-/* GST @ 5% */
-
-pdfCenteredCell(
-    $pdf,
-    $priceX,
-    $priceCenter[2],
-    $priceWidth,
-    6,
-    'INR ' . qMoney($q, 'gst_5_amount'),
-    10,
-    'B'
-);
-
-/*
- * Net Metering, Load Expansion and Structure GST
- * are left blank because corresponding database
- * field names were not supplied in the original code.
- */
-
-/* TOTAL */
-
-pdfCenteredCell(
-    $pdf,
-    $priceX,
-    $priceCenter[4],
-    $priceWidth,
-    6,
-    'INR ' . qMoney($q, 'commercial_total'),
-    10,
-    'B'
-);
-
-/* GOVERNMENT SUBSIDY */
-
-$subsidyAmount = (float)($q['govt_subsidy_amount'] ?? 0);
-
-$isResidential = (
-    stripos(
-        qValue($q, 'property_type'),
-        'residential'
-    ) !== false
-);
-
-if ($isResidential && $subsidyAmount > 0) {
-
-    $subsidyText = 'INR ' . qMoney(
-        $q,
-        'govt_subsidy_amount'
+    $pdf->useTemplate(
+        $templateId,
+        0,
+        0,
+        $pageWidth,
+        $pageHeight
     );
 
-} else {
+    $pdf->SetTextColor(0, 0, 0);
+    $pdf->SetDrawColor(0, 0, 0);
 
-    $subsidyText = 'NA';
-
+    $signY = 245;
 }
 
-pdfCenteredCell(
-    $pdf,
-    $priceX,
-    $priceCenter[7],
-    $priceWidth,
-    6,
-    $subsidyText,
-    10,
-    'B'
+// Signature box
+$signX = 120;
+$signW = 80;
+$signH = 28;
+
+$pdf->Rect(
+    $signX,
+    $signY,
+    $signW,
+    $signH
 );
 
-/* ACTUAL PROJECT COST */
+$pdf->SetFont('Arial', 'B', 7);
 
-pdfCenteredCell(
-    $pdf,
-    $priceX,
-    $priceCenter[8],
-    $priceWidth,
-    6,
-    'INR ' . qMoney($q, 'actual_project_cost'),
-    10,
-    'B'
+$pdf->SetXY(
+    $signX + 2,
+    $signY + 2
 );
 
-/* =====================================================
-   PAGE 4 - SERVICE SUPPORT / WARRANTY / TERMS
-===================================================== */
+$pdf->Cell(
+    $signW - 4,
+    5,
+    'For SHUL VENTURES PVT. LTD.',
+    0,
+    1,
+    'L'
+);
 
-$pdf->AddPage('P', 'A4');
+$pdf->SetFont('Arial', '', 7);
 
-$tpl4 = $pdf->importPage(4);
+$pdf->SetXY(
+    $signX + 2,
+    $signY + 20
+);
 
-$pdf->useTemplate($tpl4, 0, 0, 210, 297);
+$pdf->Cell(
+    $signW - 4,
+    5,
+    'Authorized Signatory',
+    0,
+    0,
+    'R'
+);
 
-/* =====================================================
-   PAGE 5 - DEFINITIONS / NET METERING
-===================================================== */
+/* =====================================
+   SAVE PDF
+===================================== */
+$folder = __DIR__ . '/upload-solar-quotations/';
 
-$pdf->AddPage('P', 'A4');
-
-$tpl5 = $pdf->importPage(5);
-
-$pdf->useTemplate($tpl5, 0, 0, 210, 297);
-
-/* =====================================================
-   PAGE 6 - DOCUMENTS / BANK DETAILS
-===================================================== */
-
-$pdf->AddPage('P', 'A4');
-
-$tpl6 = $pdf->importPage(6);
-
-$pdf->useTemplate($tpl6, 0, 0, 210, 297);
-
-/* =====================================================
-   8. SAVE GENERATED PDF
-===================================================== */
-
-$outDir = __DIR__ . '/upload-solar-quotations/';
-
-if (!is_dir($outDir)) {
-
-    if (!mkdir($outDir, 0755, true)) {
-        die("Unable to create quotation upload folder");
-    }
-
+if (!is_dir($folder)) {
+    mkdir($folder, 0755, true);
 }
 
-/* =====================================================
-   SAFE FILE NAME
-===================================================== */
-
-$clientName = qValue(
-    $q,
-    'client_name',
-    'Client'
-);
-
-$clientNameSafe = preg_replace(
-    '/[^A-Za-z0-9_-]/',
-    '_',
-    $clientName
-);
-
-$fileName = 'Solar_Quotation_' .
-    $clientNameSafe .
-    '_' .
-    $id .
-    '.pdf';
-
-$outPath = $outDir . $fileName;
-
-/* =====================================================
-   9. GENERATE PDF
-===================================================== */
-
-try {
-
-    $pdf->Output('F', $outPath);
-
-} catch (\Throwable $e) {
-
-    die(
-        "PDF Generation Error: " .
-        htmlspecialchars($e->getMessage())
-    );
-
-}
-
-if (!file_exists($outPath) || filesize($outPath) === 0) {
-    die("PDF generation failed");
-}
-
-/* =====================================================
-   10. UPDATE PDF PATH IN DATABASE
-===================================================== */
-
+$fileName = 'Solar-Quotation-' . $id . '-' . time() . '.pdf';
+$outPath = $folder . $fileName;
 $fileUrl = 'upload-solar-quotations/' . $fileName;
 
-$updateStmt = mysqli_prepare(
-    $conn,
-    "UPDATE tbl_solar_quotation
-     SET pdf_file = ?
-     WHERE id = ?"
-);
+$pdf->Output('F', $outPath);
 
-if (!$updateStmt) {
-
-    die(
-        "Update Prepare Error: " .
-        mysqli_error($conn)
-    );
-
+if (!file_exists($outPath) || filesize($outPath) === 0) {
+    die("PDF generation failed.");
 }
 
+/* =====================================
+   UPDATE DATABASE
+===================================== */
+$update = mysqli_prepare($conn, "
+    UPDATE tbl_solar_quotation
+    SET pdf_file = ?,
+        subtotal = ?,
+        total_amount = ?,
+        cgst_amount = ?,
+        sgst_amount = ?,
+        amount_in_words = ?
+    WHERE id = ?
+");
+
 mysqli_stmt_bind_param(
-    $updateStmt,
-    "si",
+    $update,
+    "sddddsi",
     $fileUrl,
+    $subtotal,
+    $grandTotal,
+    $cgstTotal,
+    $sgstTotal,
+    $amountWords,
     $id
 );
 
-if (!mysqli_stmt_execute($updateStmt)) {
-
-    die(
-        "PDF Path Update Error: " .
-        mysqli_stmt_error($updateStmt)
-    );
-
+if (!mysqli_stmt_execute($update)) {
+    die("Database Update Error: " . mysqli_stmt_error($update));
 }
 
-mysqli_stmt_close($updateStmt);
-
-/* =====================================================
-   11. REDIRECT
-===================================================== */
+mysqli_stmt_close($update);
 
 header("Location: solar-view-quotations.php");
-
 exit();
-
-?>
