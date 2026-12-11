@@ -359,6 +359,17 @@ if (isset($_GET['logout'])) {
             View Payments
         </label>
 
+        <br>
+        <label style="margin-left:20px;">
+            <input type="checkbox" name="modules[]" value="solar_management:expense_add">
+            Add Solar Expenses
+        </label><br>
+
+        <label style="margin-left:20px;">
+            <input type="checkbox" name="modules[]" value="solar_management:expense_view">
+            View Solar Expenses
+        </label>
+
     </div>
 </div>
 

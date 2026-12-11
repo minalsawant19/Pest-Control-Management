@@ -1558,6 +1558,8 @@ class="shul-sidebar-scroll"
     hasAccess('solar_management','trader_view')||
     hasAccess('solar_management','payment_due') ||
     hasAccess('solar_management','payment_view')||
+    hasAccess('solar_management','expense_add') ||
+    hasAccess('solar_management','expense_view') ||
     hasAccess('solar_management','quotation_view')||
     hasAccess('solar_management','invoice_view')
 ): ?>
@@ -1791,6 +1793,27 @@ class="shul-sidebar-scroll"
 
 <?php endif; ?>
 
+
+<!-- SOLAR EXPENSES -->
+<?php if (
+    hasAccess('solar_management','expense_add') ||
+    hasAccess('solar_management','expense_view')
+): ?>
+<li class="sub-menu">
+    <a href="javascript:void(0);">
+        <i class="fa fa-credit-card"></i>
+        <span>Expenses</span>
+    </a>
+    <ul class="sub solar-subs-sub">
+        <?php if (hasAccess('solar_management','expense_add')): ?>
+            <li><a href="solar-add-expenses.php">Add Expense</a></li>
+        <?php endif; ?>
+        <?php if (hasAccess('solar_management','expense_view')): ?>
+            <li><a href="solar-view-expenses.php">View Expenses</a></li>
+        <?php endif; ?>
+    </ul>
+</li>
+<?php endif; ?>
 
 <!-- =====================================================
      SOLAR PAYMENTS
