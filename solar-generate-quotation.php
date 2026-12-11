@@ -259,13 +259,36 @@ $y = 29;
    QUOTATION TITLE
 ===================================== */
 
-$pdf->SetXY(10, 29);
-$pdf->SetFont('Arial', 'B', 13);
-$pdf->Cell(190, 8, 'QUOTATION', 0, 1, 'C');
+$pdf->SetXY(10, 25);
+$pdf->SetFont('Arial', 'B', 15);
+$pdf->SetTextColor(48, 57, 135);
+$pdf->Cell(190, 9, 'QUOTATION', 0, 1, 'C');
+$pdf->SetDrawColor(48, 57, 135);
+$pdf->Line(82, 34, 128, 34);
 
-$pdf->Line(85, 37, 125, 37);
+// Company details are placed under the title, matching the sample layout.
+$companyY = 37;
+$pdf->SetDrawColor(125, 137, 171);
+$pdf->SetFillColor(255, 255, 255);
+$pdf->Rect(10, $companyY, 190, 26, 'DF');
+$pdf->SetTextColor(48, 57, 135);
+$pdf->SetFont('Arial', 'B', 10.5);
+$pdf->SetXY(12, $companyY + 1.5);
+$pdf->Cell(186, 5, 'M E MULTIPLE SYSTEM', 0, 1, 'L');
+$pdf->SetTextColor(35, 39, 55);
+$pdf->SetFont('Arial', '', 8.6);
+$pdf->SetXY(12, $companyY + 7);
+$pdf->MultiCell(122, 4, 'Address: Shree Ganesh Apartment, Ring Road, Plot No. 32, above Rajat Wines, Khamla, Nagpur, Maharashtra 440015', 0, 'L');
+$pdf->SetXY(12, $companyY + 17);
+$pdf->Cell(120, 4, 'Contact: +91 7972291849', 0, 0, 'L');
+$pdf->SetXY(12, $companyY + 21);
+$pdf->Cell(120, 4, 'GSTIN: 27BEJPM5990K1ZR', 0, 0, 'L');
+$pdf->SetXY(137, $companyY + 9);
+$pdf->Cell(61, 4, 'Email: shulventures@gmail.com', 0, 0, 'L');
+$pdf->SetXY(137, $companyY + 15);
+$pdf->Cell(61, 4, 'State: Maharashtra', 0, 0, 'L');
 
-$y = 41;
+$y = 66;
 
 /* =====================================
    ESTIMATE BOXES
@@ -274,10 +297,12 @@ $y = 41;
 $boxX = 10;
 $boxY = $y;
 $boxW = 190;
-$boxH = 31;
+$boxH = 30;
 
 // Outer border
 $pdf->Rect($boxX, $boxY, $boxW, $boxH);
+$pdf->SetFillColor(232, 238, 250);
+$pdf->Rect($boxX, $boxY, $boxW, 7, 'F');
 
 // Vertical dividing line
 $pdf->Line(105, $boxY, 105, $boxY + $boxH);
@@ -286,7 +311,8 @@ $pdf->Line(105, $boxY, 105, $boxY + $boxH);
 $pdf->Line(10, $boxY + 7, 200, $boxY + 7);
 
 // Left heading
-$pdf->SetFont('Arial', 'B', 8);
+$pdf->SetTextColor(48, 57, 135);
+$pdf->SetFont('Arial', 'B', 9.2);
 $pdf->SetXY(11, $boxY + 1);
 $pdf->Cell(93, 5, 'Estimate For:', 0, 0, 'L');
 
@@ -295,13 +321,14 @@ $pdf->SetXY(106, $boxY + 1);
 $pdf->Cell(93, 5, 'Estimate Details:', 0, 0, 'L');
 
 // Client details
-$pdf->SetFont('Arial', 'B', 7);
+$pdf->SetTextColor(35, 39, 55);
+$pdf->SetFont('Arial', 'B', 8.7);
 $pdf->SetXY(12, $boxY + 9);
 $pdf->Cell(90, 4, pdfText($q['client_name']), 0, 1);
 
-$pdf->SetFont('Arial', '', 7);
+$pdf->SetFont('Arial', '', 8.3);
 $pdf->SetX(12);
-$pdf->MultiCell(90, 3.5, pdfText($q['client_address'] ?? ''));
+$pdf->MultiCell(90, 4, pdfText($q['client_address'] ?? ''));
 
 $pdf->SetX(12);
 $pdf->Cell(90, 4, 'Contact No: ' . pdfText($q['client_phone'] ?? ''), 0, 1);
@@ -315,7 +342,7 @@ if (!empty($q['customer_gstin'])) {
 }
 
 // Estimate details
-$pdf->SetFont('Arial', '', 7);
+$pdf->SetFont('Arial', '', 8.5);
 
 $pdf->SetXY(108, $boxY + 10);
 $pdf->Cell(88, 5, 'No: ' . pdfText($q['ref_no']), 0, 1);
@@ -340,7 +367,7 @@ $headers = [
     'Quantity',
     'Unit',
     'Price/Unit',
-    'CGST(%)',
+    'GST(%)',
     'Amount'
 ];
 
@@ -350,8 +377,9 @@ $columns = [8, 58, 22, 17, 15, 23, 24, 23];
 $tableX = 10;
 $tableStartY = $pdf->GetY();
 
-$pdf->SetFont('Arial', 'B', 7);
-$pdf->SetFillColor(255, 255, 255);
+$pdf->SetFont('Arial', 'B', 8.3);
+$pdf->SetFillColor(48, 57, 135);
+$pdf->SetTextColor(255, 255, 255);
 
 // Draw table header
 $pdf->SetX($tableX);
@@ -371,7 +399,8 @@ foreach ($headers as $i => $heading) {
 
 $pdf->Ln();
 
-$pdf->SetFont('Arial', '', 7);
+$pdf->SetFont('Arial', '', 8.8);
+$pdf->SetTextColor(35, 39, 55);
 
 $sr = 1;
 $actualRowsHeight = 0;
@@ -406,41 +435,48 @@ foreach ($items as $item) {
         }
     }
 
-    $rowHeight = max(9, $lines * 4);
+    $rowHeight = max(10, $lines * 4.8);
 
     $rowY = $pdf->GetY();
 
     // Prevent row from going beyond page
-    if ($rowY + $rowHeight > 195) {
+    if ($rowY + $rowHeight > 245) {
 
         $pdf->AddPage('P', [$pageWidth, $pageHeight]);
 
         $pdf->useTemplate($templateId, 0, 0, $pageWidth, $pageHeight);
 
-        $pdf->SetTextColor(0, 0, 0);
-        $pdf->SetDrawColor(0, 0, 0);
-
-        $pdf->SetY(35);
-
+        $pdf->SetDrawColor(92, 105, 143);
+        $pdf->SetFillColor(48, 57, 135);
+        $pdf->SetTextColor(255, 255, 255);
+        $pdf->SetFont('Arial', 'B', 8.3);
+        $pdf->SetXY($tableX, 35);
+        foreach ($headers as $i => $heading) {
+            $pdf->Cell($columns[$i], 8, pdfText($heading), 1, 0, 'C', true);
+        }
+        $pdf->SetTextColor(35, 39, 55);
+        $pdf->SetFont('Arial', '', 8.8);
+        $pdf->SetY(43);
         $rowY = $pdf->GetY();
     }
 
     $x = $tableX;
 
     // Sr
-    $pdf->Rect($x, $rowY, $columns[0], $rowHeight);
+    $pdf->SetFillColor($sr % 2 ? 244 : 255, $sr % 2 ? 247 : 255, $sr % 2 ? 252 : 255);
+    $pdf->Rect($x, $rowY, $columns[0], $rowHeight, 'DF');
     $pdf->SetXY($x, $rowY);
     $pdf->Cell($columns[0], $rowHeight, $sr++, 0, 0, 'C');
     $x += $columns[0];
 
     // Item Name
-    $pdf->Rect($x, $rowY, $columns[1], $rowHeight);
+    $pdf->Rect($x, $rowY, $columns[1], $rowHeight, 'DF');
     $pdf->SetXY($x + 1, $rowY + 1);
-    $pdf->MultiCell($nameWidth, 4, $name, 0, 'L');
+    $pdf->MultiCell($nameWidth, 4.8, $name, 0, 'C');
     $x += $columns[1];
 
     // HSN/SAC
-    $pdf->Rect($x, $rowY, $columns[2], $rowHeight);
+    $pdf->Rect($x, $rowY, $columns[2], $rowHeight, 'DF');
     $pdf->SetXY($x, $rowY);
     $pdf->Cell(
         $columns[2],
@@ -453,7 +489,7 @@ foreach ($items as $item) {
     $x += $columns[2];
 
     // Quantity
-    $pdf->Rect($x, $rowY, $columns[3], $rowHeight);
+    $pdf->Rect($x, $rowY, $columns[3], $rowHeight, 'DF');
     $pdf->SetXY($x, $rowY);
     $pdf->Cell(
         $columns[3],
@@ -466,7 +502,7 @@ foreach ($items as $item) {
     $x += $columns[3];
 
     // Unit
-    $pdf->Rect($x, $rowY, $columns[4], $rowHeight);
+    $pdf->Rect($x, $rowY, $columns[4], $rowHeight, 'DF');
     $pdf->SetXY($x, $rowY);
     $pdf->Cell(
         $columns[4],
@@ -479,7 +515,7 @@ foreach ($items as $item) {
     $x += $columns[4];
 
     // Price per unit
-    $pdf->Rect($x, $rowY, $columns[5], $rowHeight);
+    $pdf->Rect($x, $rowY, $columns[5], $rowHeight, 'DF');
     $pdf->SetXY($x, $rowY);
     $pdf->Cell(
         $columns[5],
@@ -487,17 +523,17 @@ foreach ($items as $item) {
         money($price),
         0,
         0,
-        'R'
+        'C'
     );
     $x += $columns[5];
 
-    // CGST percentage
-    $pdf->Rect($x, $rowY, $columns[6], $rowHeight);
+    // Show the full GST rate saved from the quotation form.
+    $pdf->Rect($x, $rowY, $columns[6], $rowHeight, 'DF');
     $pdf->SetXY($x, $rowY);
     $pdf->Cell(
         $columns[6],
         $rowHeight,
-        number_format($gstRate / 2, 2) . '%',
+        rtrim(rtrim(number_format($gstRate, 2, '.', ''), '0'), '.') . '%',
         0,
         0,
         'C'
@@ -505,7 +541,7 @@ foreach ($items as $item) {
     $x += $columns[6];
 
     // Amount
-    $pdf->Rect($x, $rowY, $columns[7], $rowHeight);
+    $pdf->Rect($x, $rowY, $columns[7], $rowHeight, 'DF');
     $pdf->SetXY($x, $rowY);
     $pdf->Cell(
         $columns[7],
@@ -513,7 +549,7 @@ foreach ($items as $item) {
         money($lineTotal),
         0,
         0,
-        'R'
+        'C'
     );
 
     $pdf->SetY($rowY + $rowHeight);
@@ -521,60 +557,56 @@ foreach ($items as $item) {
     $actualRowsHeight += $rowHeight;
 }
 
-/* =====================================
-   EXTEND TABLE HEIGHT LIKE REFERENCE
-===================================== */
-
-// Keep blank space below products
-$minimumTableBottom = 200;
-
-$currentY = $pdf->GetY();
-
-if ($currentY < $minimumTableBottom) {
-
-    $blankHeight = $minimumTableBottom - $currentY;
-
-    $x = $tableX;
-
+// Preserve table space for seven item rows while leaving unused rows unbordered.
+$minimumItemRows = 7;
+$minimumTableBottom = $tableStartY + 8 + ($minimumItemRows * 10);
+$currentTableY = $pdf->GetY();
+if ($currentTableY < $minimumTableBottom) {
+    $pdf->SetDrawColor(92, 105, 143);
+    $columnEdgeX = $tableX;
+    $pdf->Line($columnEdgeX, $currentTableY, $columnEdgeX, $minimumTableBottom);
     foreach ($columns as $width) {
-
-        $pdf->Rect(
-            $x,
-            $currentY,
-            $width,
-            $blankHeight
-        );
-
-        $x += $width;
+        $columnEdgeX += $width;
+        $pdf->Line($columnEdgeX, $currentTableY, $columnEdgeX, $minimumTableBottom);
     }
-
+    $pdf->Line($tableX, $minimumTableBottom, $tableX + array_sum($columns), $minimumTableBottom);
     $pdf->SetY($minimumTableBottom);
 }
 
 /* =====================================
-   PRODUCT TABLE TOTAL ROW
+   PRODUCT TABLE TOTAL AND AMOUNT-IN-WORDS ROW
 ===================================== */
 
-$pdf->SetFont('Arial', 'B', 7);
+$totalRowY = $pdf->GetY();
+$totalRowHeight = 14;
+$wordsValue = pdfText($amountWords);
+$wordsValueSize = 8;
+$pdf->SetFont('Arial', '', $wordsValueSize);
+while ($pdf->GetStringWidth($wordsValue) > 162 && $wordsValueSize > 7.2) {
+    $wordsValueSize -= 0.2;
+    $pdf->SetFont('Arial', '', $wordsValueSize);
+}
 
-$pdf->Cell(
-    167,
-    7,
-    'Total',
-    1,
-    0,
-    'R'
-);
-
-$pdf->Cell(
-    23,
-    7,
-    money($grandTotal),
-    1,
-    1,
-    'R'
-);
-
+$pdf->SetFillColor(232, 238, 250);
+$pdf->SetDrawColor(92, 105, 143);
+$pdf->SetTextColor(35, 39, 55);
+$pdf->Rect($tableX, $totalRowY, 167, $totalRowHeight, 'DF');
+$pdf->Rect($tableX + 167, $totalRowY, 23, $totalRowHeight, 'DF');
+$pdf->SetTextColor(48, 57, 135);
+$pdf->SetFont('Arial', 'B', 8.2);
+$pdf->SetXY($tableX + 2, $totalRowY + 1);
+$pdf->Cell(163, 5, 'Estimate Amount In Words:', 0, 0, 'L');
+$pdf->SetTextColor(35, 39, 55);
+$pdf->SetFont('Arial', '', $wordsValueSize);
+$pdf->SetXY($tableX + 2, $totalRowY + 6.5);
+$pdf->MultiCell(163, 3.6, $wordsValue, 0, 'L');
+$pdf->SetFont('Arial', 'B', 8.2);
+$pdf->SetXY($tableX + 167, $totalRowY + 1);
+$pdf->Cell(23, 5, 'Total', 0, 0, 'C');
+$pdf->SetFont('Arial', 'B', 9);
+$pdf->SetXY($tableX + 167, $totalRowY + 8);
+$pdf->Cell(23, 5, money($grandTotal), 0, 0, 'C');
+$pdf->SetY($totalRowY + $totalRowHeight);
 
 /* =====================================
    TAX SUMMARY + TOTALS SIDE BY SIDE
@@ -584,14 +616,38 @@ $pdf->Ln(2);
 
 $summaryY = $pdf->GetY();
 
-$taxX = 10;
-$taxW = 120;
+$hsnSummary = [];
+foreach ($items as $item) {
+    $key = trim((string)$item['hsn_sac']) . '|' . (string)$item['gst_rate'];
+    if (!isset($hsnSummary[$key])) {
+        $hsnSummary[$key] = [
+            'hsn' => $item['hsn_sac'],
+            'rate' => (float)$item['gst_rate'],
+            'taxable' => 0,
+            'gst' => 0
+        ];
+    }
+    $hsnSummary[$key]['taxable'] += (float)$item['taxable_amount'];
+    $hsnSummary[$key]['gst'] += (float)$item['gst_amount'];
+}
 
-$totalX = 130;
-$totalW = 70;
+if ($summaryY + max(14 + count($hsnSummary) * 7.5, 30) > 235) {
+    $pdf->AddPage('P', [$pageWidth, $pageHeight]);
+    $pdf->useTemplate($templateId, 0, 0, $pageWidth, $pageHeight);
+    $pdf->SetTextColor(35, 39, 55);
+    $pdf->SetDrawColor(92, 105, 143);
+    $summaryY = 38;
+}
+
+$taxX = 10;
+$taxW = 130;
+
+$totalX = 140;
+$totalW = 60;
 
 // Tax Summary heading
-$pdf->SetFont('Arial', 'B', 8);
+$pdf->SetTextColor(48, 57, 135);
+$pdf->SetFont('Arial', 'B', 10);
 
 $pdf->SetXY($taxX, $summaryY);
 
@@ -615,9 +671,11 @@ $taxHeaders = [
     'Total Tax'
 ];
 
-$taxWidths = [17, 22, 13, 18, 13, 18, 19];
+$taxWidths = [18, 24, 14, 20, 14, 20, 20];
 
-$pdf->SetFont('Arial', 'B', 6);
+$pdf->SetFont('Arial', 'B', 7.5);
+$pdf->SetFillColor(48, 57, 135);
+$pdf->SetTextColor(255, 255, 255);
 
 $pdf->SetX($taxX);
 
@@ -629,43 +687,18 @@ foreach ($taxHeaders as $i => $heading) {
         pdfText($heading),
         1,
         0,
-        'C'
+        'C',
+        true
     );
 }
 
 $pdf->Ln();
 
-$pdf->SetFont('Arial', '', 6);
-
-/* =====================================
-   GROUP TAX BY HSN AND GST RATE
-===================================== */
-
-$hsnSummary = [];
-
-foreach ($items as $item) {
-
-    $key = trim((string)$item['hsn_sac']) . '|' .
-           (string)$item['gst_rate'];
-
-    if (!isset($hsnSummary[$key])) {
-
-        $hsnSummary[$key] = [
-            'hsn' => $item['hsn_sac'],
-            'rate' => (float)$item['gst_rate'],
-            'taxable' => 0,
-            'gst' => 0
-        ];
-    }
-
-    $hsnSummary[$key]['taxable'] +=
-        (float)$item['taxable_amount'];
-
-    $hsnSummary[$key]['gst'] +=
-        (float)$item['gst_amount'];
-}
+$pdf->SetFont('Arial', '', 8.2);
+$pdf->SetTextColor(35, 39, 55);
 
 // Tax summary rows
+$taxRowIndex = 0;
 foreach ($hsnSummary as $tax) {
 
     $half = round($tax['gst'] / 2, 2);
@@ -687,21 +720,25 @@ foreach ($hsnSummary as $tax) {
         money($tax['gst'])
     ];
 
+    $pdf->SetFillColor($taxRowIndex % 2 ? 244 : 255, $taxRowIndex % 2 ? 247 : 255, $taxRowIndex % 2 ? 252 : 255);
+    $pdf->SetTextColor(35, 39, 55);
     $pdf->SetX($taxX);
 
     foreach ($values as $i => $value) {
 
         $pdf->Cell(
             $taxWidths[$i],
-            7,
+            7.5,
             $value,
             1,
             0,
-            $i == 0 || $i == 2 || $i == 4 ? 'C' : 'R'
+            'C',
+            true
         );
     }
 
     $pdf->Ln();
+    $taxRowIndex++;
 }
 
 /* =====================================
@@ -710,13 +747,13 @@ foreach ($hsnSummary as $tax) {
 
 $totalY = $summaryY;
 
-$pdf->SetFont('Arial', '', 7);
+$pdf->SetFont('Arial', '', 8.5);
 
 $pdf->SetXY($totalX, $totalY);
 
 $pdf->Cell(
-    42,
-    7,
+    36,
+    7.5,
     'Sub Total',
     1,
     0,
@@ -724,8 +761,8 @@ $pdf->Cell(
 );
 
 $pdf->Cell(
-    28,
-    7,
+    24,
+    7.5,
     money($subtotal),
     1,
     1,
@@ -735,8 +772,8 @@ $pdf->Cell(
 $pdf->SetX($totalX);
 
 $pdf->Cell(
-    42,
-    7,
+    36,
+    7.5,
     'CGST',
     1,
     0,
@@ -744,8 +781,8 @@ $pdf->Cell(
 );
 
 $pdf->Cell(
-    28,
-    7,
+    24,
+    7.5,
     money($cgstTotal),
     1,
     1,
@@ -755,8 +792,8 @@ $pdf->Cell(
 $pdf->SetX($totalX);
 
 $pdf->Cell(
-    42,
-    7,
+    36,
+    7.5,
     'SGST',
     1,
     0,
@@ -764,8 +801,8 @@ $pdf->Cell(
 );
 
 $pdf->Cell(
-    28,
-    7,
+    24,
+    7.5,
     money($sgstTotal),
     1,
     1,
@@ -773,13 +810,13 @@ $pdf->Cell(
 );
 
 // Grand total
-$pdf->SetFont('Arial', 'B', 8);
+$pdf->SetFont('Arial', 'B', 9.2);
 
 $pdf->SetX($totalX);
 
 $pdf->Cell(
-    42,
-    8,
+    36,
+    7.5,
     'Total',
     1,
     0,
@@ -787,120 +824,22 @@ $pdf->Cell(
 );
 
 $pdf->Cell(
-    28,
-    8,
+    24,
+    7.5,
     money($grandTotal),
     1,
     1,
     'R'
 );
 
-/* =====================================
-   AMOUNT IN WORDS
-===================================== */
-
-$wordsY = max(
-    $pdf->GetY(),
-    $pdf->GetY() > $summaryY ? $pdf->GetY() : $summaryY
-);
-
-$pdf->SetXY(10, $wordsY + 3);
-
-$pdf->SetFont('Arial', 'B', 7);
-
-$pdf->Cell(
-    190,
-    5,
-    'Estimate Amount In Words:',
-    0,
-    1,
-    'L'
-);
-
-$pdf->SetFont('Arial', '', 7);
-
-$pdf->SetX(10);
-
-$pdf->MultiCell(
-    190,
-    4,
-    pdfText($amountWords),
-    0,
-    'L'
-);
-
-
-/* =====================================
-   AUTHORIZED SIGNATORY BOX
-===================================== */
-
-$signY = max(
-    $pdf->GetY() + 5,
-    255
-);
-
-// New page if required
-if ($signY + 30 > $pageHeight - 5) {
-
-    $pdf->AddPage('P', [$pageWidth, $pageHeight]);
-
-    $pdf->useTemplate(
-        $templateId,
-        0,
-        0,
-        $pageWidth,
-        $pageHeight
-    );
-
-    $pdf->SetTextColor(0, 0, 0);
-    $pdf->SetDrawColor(0, 0, 0);
-
-    $signY = 245;
-}
-
-// Signature box
-$signX = 120;
-$signW = 80;
-$signH = 28;
-
-$pdf->Rect(
-    $signX,
-    $signY,
-    $signW,
-    $signH
-);
-
-$pdf->SetFont('Arial', 'B', 7);
-
-$pdf->SetXY(
-    $signX + 2,
-    $signY + 2
-);
-
-$pdf->Cell(
-    $signW - 4,
-    5,
-    'For SHUL VENTURES PVT. LTD.',
-    0,
-    1,
-    'L'
-);
-
-$pdf->SetFont('Arial', '', 7);
-
-$pdf->SetXY(
-    $signX + 2,
-    $signY + 20
-);
-
-$pdf->Cell(
-    $signW - 4,
-    5,
-    'Authorized Signatory',
-    0,
-    0,
-    'R'
-);
+// Leave open space for a stamp between the company name and signatory label.
+$pdf->SetFont('Arial', 'B', 9.2);
+$pdf->SetTextColor(35, 39, 55);
+$pdf->SetXY(10, 239);
+$pdf->Cell(190, 5, 'For SHUL VENTURES PVT. LTD.', 0, 0, 'R');
+$pdf->SetFont('Arial', '', 8.8);
+$pdf->SetXY(10, 269);
+$pdf->Cell(190, 5, 'Authorized Signatory', 0, 0, 'R');
 
 /* =====================================
    SAVE PDF

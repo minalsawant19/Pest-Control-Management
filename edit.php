@@ -894,6 +894,18 @@ body,
             View Payments
         </label>
 
+        <label>
+            <input type="checkbox" name="modules[]" value="solar_management:expense_add"
+            <?= in_array('solar_management:expense_add', $access_modules) ? 'checked' : '' ?>>
+            Add Solar Expenses
+        </label>
+
+        <label>
+            <input type="checkbox" name="modules[]" value="solar_management:expense_view"
+            <?= in_array('solar_management:expense_view', $access_modules) ? 'checked' : '' ?>>
+            View Solar Expenses
+        </label>
+
     </div>
 </div>
 

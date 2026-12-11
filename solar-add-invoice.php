@@ -385,8 +385,6 @@ include 'header.php';
 
                                         <div class="actual-form-row">
 
-
-
                                             <div class="actual-form-group">
                                                 <label>GST Mode</label>
                                                 <select name="gst_mode[]" class="gst-mode"
@@ -410,9 +408,6 @@ include 'header.php';
                                     <?php endif; ?>
 
                                     <div class="actual-form-row">
-
-
-
                                         <div class="actual-form-group">
                                             <label>Taxable Amount</label>
                                             <input type="text" class="taxable-amount" readonly>

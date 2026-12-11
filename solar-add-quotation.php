@@ -10,7 +10,8 @@ if (!isset($_SESSION['email'], $_SESSION['role'])) {
 require_once 'db_connect.php';
 mysqli_set_charset($conn, "utf8mb4");
 
-function e($v) {
+function e($v)
+{
     return htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
 }
 
@@ -32,171 +33,204 @@ $ref_no = "ME-QTY-" . ((int)($lastRow['last_id'] ?? 0) + 29);
 include 'header.php';
 ?>
 
-<style>
-.quotation-form-wrap{max-width:1150px;margin:25px auto;padding:20px}
-.quotation-card{background:#fff;padding:25px;border:1px solid #ddd;border-radius:8px}
-.quotation-card h2{margin:0 0 20px}
-.q-row{display:grid;grid-template-columns:repeat(2,1fr);gap:15px;margin-bottom:15px}
-.q-group label{display:block;font-weight:600;margin-bottom:6px}
-.q-group input,.q-group textarea,.q-group select{width:100%;padding:10px;border:1px solid #ccc;border-radius:4px}
-.q-table{width:100%;border-collapse:collapse;margin-top:12px}
-.q-table th,.q-table td{border:1px solid #ccc;padding:8px;text-align:left}
-.q-table input{width:100%;min-width:65px;padding:7px;border:1px solid #ddd}
-.q-btn{padding:10px 18px;border:0;border-radius:4px;cursor:pointer}
-.q-add{background:#333;color:#fff}
-.q-save{background:#176b36;color:#fff;margin-top:20px}
-.q-remove{background:#a92323;color:#fff}
-.q-total{text-align:right;font-weight:bold;margin-top:15px}
-@media(max-width:700px){.q-row{grid-template-columns:1fr}.q-table-wrap{overflow-x:auto}}
-</style>
+<section id="solar-main-content">
+    <section class="outer-wrapper">
+        <div class="solar-reg-w3">
+            <div class="solar-form-card">
+                <div class="form-header">
+                    <div class="form-card-title">
+                        <span class="form-header-icon">☀️</span>
+                        <div>
+                            <h2>Add Solar Quotation</h2>
+                        </div>
+                    </div>
+                </div>
 
-<div class="quotation-form-wrap">
-<div class="quotation-card">
-<h2>Add Solar Quotation</h2>
+                <div style="padding:20px;">
+                    <form action="solar-save-quotation.php" method="POST" id="quotationForm">
+                        <input type="hidden" name="inquiry_id" value="<?= $inquiry_id ?>">
 
-<form action="solar-save-quotation.php" method="POST" id="quotationForm">
-<input type="hidden" name="inquiry_id" value="<?= $inquiry_id ?>">
+                        <div class="text-heading">
+                            <h3>Customer Details</h3>
+                        </div>
+                        <div class="actual-form-row">
+                            <div class="actual-form-group">
+                                <label>Customer Name</label>
+                                <input type="text" name="client_name" value="<?= e($inq['name'] ?? '') ?>" required>
+                            </div>
+                            <div class="actual-form-group">
+                                <label>Contact Number</label>
+                                <input type="text" name="client_phone" value="<?= e($inq['phone'] ?? '') ?>">
+                            </div>
+                        </div>
+                        <div class="actual-form-row">
+                            <div class="actual-form-group">
+                                <label>Email</label>
+                                <input type="email" name="client_email" value="<?= e($inq['email'] ?? '') ?>">
+                            </div>
+                            <div class="actual-form-group">
+                                <label>Customer GSTIN</label>
+                                <input type="text" name="customer_gstin" maxlength="20">
+                            </div>
+                        </div>
+                        <div class="actual-form-group">
+                            <label>Customer Address</label>
+                            <textarea name="client_address" rows="3"><?= e($inq['address'] ?? '') ?></textarea>
+                        </div>
 
-<div class="q-row">
-    <div class="q-group">
-        <label>Quotation Number</label>
-        <input name="ref_no" value="<?= e($ref_no) ?>" readonly>
-    </div>
-    <div class="q-group">
-        <label>Quotation Date</label>
-        <input type="date" name="quotation_date" value="<?= date('Y-m-d') ?>" required>
-    </div>
-</div>
+                        <div class="text-heading">
+                            <h3>Quotation Information</h3>
+                        </div>
+                        <div class="actual-form-row">
+                            <div class="actual-form-group">
+                                <label>Quotation Number</label>
+                                <input type="text" name="ref_no" value="<?= e($ref_no) ?>" readonly>
+                            </div>
+                            <div class="actual-form-group">
+                                <label>Quotation Date</label>
+                                <input type="date" name="quotation_date" value="<?= date('Y-m-d') ?>" required>
+                            </div>
+                        </div>
 
-<div class="q-row">
-    <div class="q-group">
-        <label>Customer Name</label>
-        <input name="client_name" value="<?= e($inq['name'] ?? '') ?>" required>
-    </div>
-    <div class="q-group">
-        <label>Contact Number</label>
-        <input name="client_phone" value="<?= e($inq['phone'] ?? '') ?>">
-    </div>
-</div>
+                        <div class="text-heading">
+                            <h3>Quotation Items</h3>
+                        </div>
+                        <div id="quotationItems">
+                            <div class="invoice-item-row" style="border:1px solid #ddd;padding:15px;margin-bottom:15px;border-radius:8px;">
+                                <div class="actual-form-row">
+                                    <div class="actual-form-group">
+                                        <label>Item / Service Name</label>
+                                        <input type="text" name="item_name[]" class="item-name" required placeholder="Solar panel">
+                                    </div>
+                                    <div class="actual-form-group">
+                                        <label>HSN / SAC</label>
+                                        <input type="text" name="hsn_sac[]" placeholder="HSN / SAC">
+                                    </div>
+                                </div>
+                                <div class="actual-form-row">
+                                    <div class="actual-form-group">
+                                        <label>Quantity</label>
+                                        <input type="number" name="quantity[]" class="qty" value="1" min="0.01" step="0.01" required oninput="calculateTotal()">
+                                    </div>
+                                    <div class="actual-form-group">
+                                        <label>Unit</label>
+                                        <input type="text" name="unit[]" placeholder="Nos / Kw">
+                                    </div>
 
-<div class="q-row">
-    <div class="q-group">
-        <label>Customer Address</label>
-        <textarea name="client_address" rows="3"><?= e($inq['address'] ?? '') ?></textarea>
-    </div>
-    <div class="q-group">
-        <label>Email</label>
-        <input type="email" name="client_email" value="<?= e($inq['email'] ?? '') ?>">
-        <label style="margin-top:10px">Customer GSTIN</label>
-        <input name="customer_gstin" maxlength="20">
-    </div>
-</div>
+                                </div>
+                                <div class="actual-form-row">
+                                    <div class="actual-form-group">
+                                        <label>Price / Unit</label>
+                                        <input type="number" name="price_per_unit[]" value="0" min="0" step="0.01" required oninput="calculateTotal()">
+                                    </div>
+                                    <div class="actual-form-group">
+                                        <label>GST Rate</label>
+                                        <select name="gst_rate[]" onchange="calculateTotal()">
+                                            <option value="0">Select GST Rate</option>
+                                            <option value="5" selected>5%</option>
+                                            <!-- <option value="12">12%</option> -->
+                                            <option value="18">18%</option>
+                                            <!-- <option value="28">28%</option> -->
+                                        </select>
+                                    </div>
+                                </div>
 
-<hr>
-<h3>Product / Item Details</h3>
 
-<div class="q-table-wrap">
-<table class="q-table" id="itemsTable">
-<thead>
-<tr>
-    <th>Item Name</th>
-    <th>HSN/SAC</th>
-    <th>Qty</th>
-    <th>Unit</th>
-    <th>Price / Unit</th>
-    <th>GST %</th>
-    <th>Taxable Amount</th>
-    <th>Action</th>
-</tr>
-</thead>
-<tbody id="itemRows">
-<tr>
-    <td><input name="item_name[]" required placeholder="Solar panel"></td>
-    <td><input name="hsn_sac[]" placeholder="HSN"></td>
-    <td><input type="number" name="quantity[]" value="1" min="0.01" step="0.01" required oninput="calculateTotal()"></td>
-    <td><input name="unit[]" placeholder="Nos / Kw"></td>
-    <td><input type="number" name="price_per_unit[]" value="0" min="0" step="0.01" required oninput="calculateTotal()"></td>
-    <td>
-        <select name="gst_rate[]" onchange="calculateTotal()">
-            <option value="0">0%</option>
-            <option value="5" selected>5%</option>
-            <option value="12">12%</option>
-            <option value="18">18%</option>
-            <option value="28">28%</option>
-        </select>
-    </td>
-    <td class="line-total">0.00</td>
-    <td><button type="button" class="q-btn q-remove" onclick="removeRow(this)">X</button></td>
-</tr>
-</tbody>
-</table>
-</div>
+                                <div class="actual-form-group">
+                                    <label>Taxable Amount (₹)</label>
+                                    <input type="text" class="taxable-amount line-total" value="0.00" readonly>
+                                </div>
 
-<button type="button" class="q-btn q-add" onclick="addRow()">+ Add Item</button>
+                                <button type="button" class="remove-item fabrication-quotaion-remove-row-btn" onclick="removeRow(this)">
+                                    Remove Item
+                                </button>
+                            </div>
+                        </div>
 
-<div class="q-total">
-    <p>Taxable Subtotal: ₹ <span id="subtotal">0.00</span></p>
-    <p>CGST: ₹ <span id="cgst">0.00</span></p>
-    <p>SGST: ₹ <span id="sgst">0.00</span></p>
-    <h3>Grand Total: ₹ <span id="grandTotal">0.00</span></h3>
-</div>
+                        <button type="button" onclick="addRow()" class="add-iten-button">
+                            + Add More Item
+                        </button>
 
-<button type="submit" class="q-btn q-save">Save & Generate Quotation</button>
-</form>
-</div>
-</div>
+                        <div class="text-heading">
+                            <h3>Quotation Summary</h3>
+                        </div>
+                        <div class="actual-form-row">
+                            <div class="actual-form-group">
+                                <label>Taxable Subtotal (₹)</label>
+                                <input type="text" id="subtotal" value="0.00" readonly>
+                            </div>
+                            <div class="actual-form-group">
+                                <label>CGST (₹)</label>
+                                <input type="text" id="cgst" value="0.00" readonly>
+                            </div>
+                            <div class="actual-form-group">
+                                <label>SGST (₹)</label>
+                                <input type="text" id="sgst" value="0.00" readonly>
+                            </div>
+                            <div class="actual-form-group">
+                                <label>Grand Total (₹)</label>
+                                <input type="text" id="grandTotal" value="0.00" readonly>
+                            </div>
+                        </div>
+
+                        <div class="actual-form-row" style="display:flex;gap:15px;margin-top:20px;">
+                            <button type="submit" class="from-submit-btn">Save &amp; Generate Quotation</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </section>
+</section>
 
 <script>
-function addRow() {
-    const row = document.querySelector('#itemRows tr').cloneNode(true);
-    row.querySelectorAll('input').forEach(input => {
-        if (input.name === 'quantity[]') input.value = '1';
-        else input.value = '';
-    });
-    row.querySelector('select').value = '5';
-    row.querySelector('.line-total').textContent = '0.00';
-    document.getElementById('itemRows').appendChild(row);
-    calculateTotal();
-}
+    function addRow() {
+        const container = document.getElementById('quotationItems');
+        const firstRow = container.querySelector('.invoice-item-row');
+        if (!firstRow) return;
 
-function removeRow(btn) {
-    const rows = document.querySelectorAll('#itemRows tr');
-    if (rows.length === 1) {
-        alert('At least one item is required.');
-        return;
+        const newRow = firstRow.cloneNode(true);
+        newRow.querySelectorAll('input').forEach(input => {
+            if (input.classList.contains('qty')) input.value = '1';
+            else if (input.classList.contains('line-total')) input.value = '0.00';
+            else input.value = '';
+        });
+        newRow.querySelector('select[name="gst_rate[]"]').value = '5';
+        container.appendChild(newRow);
+        calculateTotal();
     }
-    btn.closest('tr').remove();
-    calculateTotal();
-}
 
-function calculateTotal() {
-    let subtotal = 0, totalGst = 0;
-
-    document.querySelectorAll('#itemRows tr').forEach(row => {
-        const qty = parseFloat(row.querySelector('[name="quantity[]"]').value) || 0;
-        const price = parseFloat(row.querySelector('[name="price_per_unit[]"]').value) || 0;
-        const rate = parseFloat(row.querySelector('[name="gst_rate[]"]').value) || 0;
-
-        const taxable = qty * price;
-        const gst = taxable * rate / 100;
-
-        subtotal += taxable;
-        totalGst += gst;
-        row.querySelector('.line-total').textContent = taxable.toFixed(2);
-    });
-
-    document.getElementById('subtotal').textContent = subtotal.toFixed(2);
-    document.getElementById('cgst').textContent = (totalGst / 2).toFixed(2);
-    document.getElementById('sgst').textContent = (totalGst / 2).toFixed(2);
-    document.getElementById('grandTotal').textContent = (subtotal + totalGst).toFixed(2);
-}
-
-document.getElementById('quotationForm').addEventListener('submit', function(e) {
-    if (!document.querySelector('[name="item_name[]"]').value.trim()) {
-        e.preventDefault();
-        alert('Please enter item name.');
+    function removeRow(button) {
+        const rows = document.querySelectorAll('#quotationItems .invoice-item-row');
+        if (rows.length <= 1) {
+            alert('At least one item is required.');
+            return;
+        }
+        button.closest('.invoice-item-row').remove();
+        calculateTotal();
     }
-});
 
-calculateTotal();
+    function calculateTotal() {
+        let subtotal = 0;
+        let totalGst = 0;
+
+        document.querySelectorAll('#quotationItems .invoice-item-row').forEach(row => {
+            const qty = parseFloat(row.querySelector('[name="quantity[]"]').value) || 0;
+            const price = parseFloat(row.querySelector('[name="price_per_unit[]"]').value) || 0;
+            const rate = parseFloat(row.querySelector('[name="gst_rate[]"]').value) || 0;
+            const taxable = qty * price;
+            const gst = taxable * rate / 100;
+
+            subtotal += taxable;
+            totalGst += gst;
+            row.querySelector('.line-total').value = taxable.toFixed(2);
+        });
+
+        document.getElementById('subtotal').value = subtotal.toFixed(2);
+        document.getElementById('cgst').value = (totalGst / 2).toFixed(2);
+        document.getElementById('sgst').value = (totalGst / 2).toFixed(2);
+        document.getElementById('grandTotal').value = (subtotal + totalGst).toFixed(2);
+    }
+
+    calculateTotal();
 </script>
